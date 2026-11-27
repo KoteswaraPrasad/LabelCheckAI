@@ -88,7 +88,6 @@ const legalRuleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-legalRuleSchema.index({ ruleCode: 1 });
 legalRuleSchema.index({ applicableCategories: 1, isActive: 1 });
 
 export default mongoose.model("LegalRule", legalRuleSchema);

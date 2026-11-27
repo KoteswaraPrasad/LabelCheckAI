@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import LegalRule from "../models/LegalRule.js";
 import ComplianceResult from "../models/ComplianceResult.js";
 import Assessment from "../models/Assessment.js";
@@ -6,6 +7,12 @@ import { adaptExtractedFieldsToDictionary } from "../utils/extractionAdapter.js"
 /**
  * Evaluate compliance of an extraction against active legal rules
  * matching the product's category or marked for "all" categories.
+ *
+ * Safe replacement strategy:
+ * - Computes all evaluation results in memory first.
+ * - Uses a MongoDB session transaction where supported.
+ * - If transactions are unsupported (e.g. standalone Mongo), inserts new results before deleting old ones.
+ * - Does not modify or mutate Assessment document status (managed exclusively by controller).
  *
  * @param {Object} extraction - ExtractionResult document with extractedFields
  * @param {Object} [product] - Product document with category (resolved automatically if omitted)
@@ -16,15 +23,12 @@ export const evaluateCompliance = async (extraction, product = null) => {
     throw new Error("Extraction record is required for compliance evaluation.");
   }
 
-  // Resolve product and category if not directly supplied
+  const assessmentId = extraction.assessment?._id || extraction.assessment;
+
+  // Resolve category if not directly passed
   let category = product?.category;
-  let assessmentDoc = null;
-
-  if (!category && extraction.assessment) {
-    assessmentDoc = await Assessment.findById(
-      extraction.assessment._id || extraction.assessment
-    ).populate("product");
-
+  if (!category && assessmentId) {
+    const assessmentDoc = await Assessment.findById(assessmentId).populate("product");
     if (assessmentDoc?.product) {
       category = assessmentDoc.product.category;
     }
@@ -33,18 +37,18 @@ export const evaluateCompliance = async (extraction, product = null) => {
   // Query active rules applicable to this category OR "all" categories
   const categoryFilter = category
     ? { $in: [category, "all"] }
-    : "all";
+    : { $in: ["all"] };
 
   const rules = await LegalRule.find({
     isActive: true,
     applicableCategories: categoryFilter,
   }).sort({ severity: 1, ruleCode: 1 });
 
-  const results = [];
-
   // Adapt extractedFields array into a standardized lookup dictionary
   const fields = adaptExtractedFieldsToDictionary(extraction);
-  const avgConfidence = _getAverageConfidence(fields);
+
+  const evaluationBatch = [];
+  const checkedAt = new Date();
 
   for (const rule of rules) {
     let status;
@@ -69,43 +73,73 @@ export const evaluateCompliance = async (extraction, product = null) => {
           if (Array.isArray(field?.value)) {
             const list = field.value;
             if (list.length > 0 && list.some((item) => (item?.value || item))) {
-              status = "passed";
-              finding = `${rule.title}: Field is present with ${list.length} entries.`;
-              evidence = list.map((item) => (item?.value || item)).join(", ");
-              confidence = field.confidence || null;
-            } else if (avgConfidence < 0.3 || !field) {
-              // Low confidence or missing detection -> manual_review
+              if (!field.isCorrected && typeof field.confidence === "number" && field.confidence < 0.3) {
+                status = "manual_review";
+                finding = `${rule.title}: Array field detected with low OCR confidence (${Math.round(field.confidence * 100)}%). Manual verification recommended.`;
+                confidence = field.confidence;
+              } else {
+                status = "passed";
+                finding = `${rule.title}: Field is present with ${list.length} entries.`;
+                evidence = list.map((item) => (item?.value || item)).join(", ");
+                confidence = field.confidence ?? null;
+              }
+            } else if (!field?.isCorrected) {
+              // Absent or low-confidence uncorrected field -> manual_review
               status = "manual_review";
-              finding =
-                "Field could not be reliably detected from the provided images. Manual verification recommended.";
-              recommendation =
-                "Re-upload clearer images or manually inspect the physical label.";
+              finding = `${rule.title}: Declaration could not be reliably detected from packaging images. Manual verification recommended.`;
+              recommendation = "Re-upload clearer packaging images or manually inspect the physical label.";
+              confidence = field?.confidence ?? null;
             } else {
+              // Human confirmed field was missing/empty
               status = "needs_attention";
-              finding = `${rule.title}: Required field is missing or empty.`;
-              recommendation = `Ensure "${rule.fieldToCheck}" is clearly declared on the principal display panel.`;
+              finding = `${rule.title}: Required array declaration is confirmed missing or empty.`;
+              recommendation = `Ensure "${rule.fieldToCheck}" is clearly declared on the packaging.`;
+              confidence = 1.0;
             }
             break;
           }
 
           // Handle regular fields
           if (field && field.value !== null && field.value !== undefined && String(field.value).trim() !== "") {
-            status = "passed";
-            finding = `${rule.title}: Field is present.`;
-            evidence = typeof field.rawValue === "object" ? JSON.stringify(field.rawValue) : String(field.value);
-            confidence = field.confidence || null;
-          } else {
-            // Never treat failed/missing OCR detection as definitive proof of legal non-compliance
-            if (avgConfidence < 0.3 || !field) {
+            // Field is present and has content
+            if (!field.isCorrected && typeof field.confidence === "number" && field.confidence < 0.3) {
+              // Low confidence OCR detection -> manual_review
               status = "manual_review";
-              finding =
-                "Field could not be reliably detected from the provided images. Manual verification recommended.";
-              recommendation =
-                "Re-upload clearer packaging images or manually verify this declaration.";
+              finding = `${rule.title}: Declaration detected with low OCR confidence (${Math.round(field.confidence * 100)}%). Manual verification required.`;
+              evidence = typeof field.rawValue === "object" ? JSON.stringify(field.rawValue) : String(field.value);
+              confidence = field.confidence;
+              recommendation = "Inspect the physical package or provide clearer photos to confirm this text.";
             } else {
+              // High confidence OCR or human-corrected field -> passed
+              status = "passed";
+              finding = `${rule.title}: Field is present.`;
+              evidence = typeof field.rawValue === "object" ? JSON.stringify(field.rawValue) : String(field.value);
+              confidence = field.confidence ?? null;
+            }
+          } else {
+            // Field is missing or empty
+            if (field?.isCorrected) {
+              // Reviewer deliberately verified the field was absent on physical packaging
               status = "needs_attention";
-              finding = `${rule.title}: Required field is missing or empty.`;
+              finding = `${rule.title}: Required field was verified as missing or empty by reviewer.`;
+              recommendation = `Ensure "${rule.fieldToCheck}" is clearly declared on the product packaging.`;
+              confidence = 1.0;
+            } else if (!field || field.confidence === null || field.confidence === undefined || field.confidence < 0.3) {
+              // Absent from extraction or low/missing confidence -> manual_review (never assume legal non-compliance)
+              status = "manual_review";
+              const confDisplay = field?.confidence !== null && field?.confidence !== undefined
+                ? `${Math.round(field.confidence * 100)}%`
+                : "none";
+              finding = `${rule.title}: Declaration could not be reliably detected from packaging images (confidence: ${confDisplay}). Manual verification required.`;
+              recommendation = "Inspect the physical package or upload clearer photos to verify this declaration.";
+              confidence = field?.confidence ?? null;
+            } else {
+              // High confidence OCR (>= 0.3) confirmed empty declaration
+              status = "needs_attention";
+              finding = `${rule.title}: Required field is missing or empty on the packaging.`;
+              evidence = field?.rawValue ? String(field.rawValue) : "";
               recommendation = `Ensure "${rule.fieldToCheck}" is clearly displayed on the product packaging.`;
+              confidence = field.confidence;
             }
           }
           break;
@@ -114,11 +148,18 @@ export const evaluateCompliance = async (extraction, product = null) => {
         case "format": {
           const field = fields[rule.fieldToCheck];
           if (!field || field.value === null || field.value === undefined || String(field.value).trim() === "") {
+            if (field?.isCorrected) {
+              status = "needs_attention";
+              finding = `${rule.title}: Required field is missing, cannot validate format.`;
+            } else {
+              status = "manual_review";
+              finding = `${rule.title}: Field could not be reliably detected to validate format. Manual verification required.`;
+            }
+          } else if (!field.isCorrected && typeof field.confidence === "number" && field.confidence < 0.3) {
             status = "manual_review";
-            finding =
-              "Field could not be reliably detected from the provided images. Manual verification recommended.";
-            recommendation =
-              "Re-upload clearer packaging images or manually verify this field.";
+            finding = `${rule.title}: Field detected with low OCR confidence (${Math.round(field.confidence * 100)}%). Manual verification required.`;
+            evidence = String(field.value);
+            confidence = field.confidence;
           } else {
             const pattern = rule.validationConfig?.pattern;
             if (!pattern) {
@@ -132,13 +173,13 @@ export const evaluateCompliance = async (extraction, product = null) => {
                   status = "passed";
                   finding = `${rule.title}: Field format is valid.`;
                   evidence = strValue;
-                  confidence = field.confidence || null;
+                  confidence = field.confidence ?? null;
                 } else {
                   status = "needs_attention";
                   finding = `${rule.title}: Field value "${strValue}" does not match the required regulatory format.`;
                   evidence = strValue;
                   recommendation = `Expected format: ${pattern}`;
-                  confidence = field.confidence || null;
+                  confidence = field.confidence ?? null;
                 }
               } catch (regexError) {
                 status = "manual_review";
@@ -152,11 +193,18 @@ export const evaluateCompliance = async (extraction, product = null) => {
         case "range": {
           const field = fields[rule.fieldToCheck];
           if (!field || field.value === null || field.value === undefined || String(field.value).trim() === "") {
+            if (field?.isCorrected) {
+              status = "needs_attention";
+              finding = `${rule.title}: Required numeric field is missing.`;
+            } else {
+              status = "manual_review";
+              finding = `${rule.title}: Field could not be reliably detected for range evaluation. Manual verification required.`;
+            }
+          } else if (!field.isCorrected && typeof field.confidence === "number" && field.confidence < 0.3) {
             status = "manual_review";
-            finding =
-              "Field could not be reliably detected from the provided images. Manual verification recommended.";
-            recommendation =
-              "Re-upload clearer images or manually verify this field.";
+            finding = `${rule.title}: Numeric field detected with low OCR confidence (${Math.round(field.confidence * 100)}%). Manual verification required.`;
+            evidence = String(field.value);
+            confidence = field.confidence;
           } else {
             const numericValue = parseFloat(field.value);
             if (isNaN(numericValue)) {
@@ -177,13 +225,13 @@ export const evaluateCompliance = async (extraction, product = null) => {
                 status = "passed";
                 finding = `${rule.title}: Value ${numericValue} is within the acceptable range.`;
                 evidence = String(numericValue);
-                confidence = field.confidence || null;
+                confidence = field.confidence ?? null;
               } else {
                 status = "needs_attention";
                 finding = `${rule.title}: Value ${numericValue} is outside the acceptable range (${min !== undefined ? min : "—"} to ${max !== undefined ? max : "—"}).`;
                 evidence = String(numericValue);
                 recommendation = `Value must be between ${min !== undefined ? min : "—"} and ${max !== undefined ? max : "—"}.`;
-                confidence = field.confidence || null;
+                confidence = field.confidence ?? null;
               }
             }
           }
@@ -198,13 +246,21 @@ export const evaluateCompliance = async (extraction, product = null) => {
             : null;
 
           if (!field?.value || !referencedField?.value) {
+            if (field?.isCorrected && referencedField?.isCorrected) {
+              status = "needs_attention";
+              finding = `${rule.title}: One or both cross-referenced fields are missing.`;
+            } else {
+              status = "manual_review";
+              finding = `${rule.title}: One or both cross-referenced fields could not be reliably detected. Manual verification required.`;
+            }
+          } else if (
+            (!field.isCorrected && typeof field.confidence === "number" && field.confidence < 0.3) ||
+            (!referencedField.isCorrected && typeof referencedField.confidence === "number" && referencedField.confidence < 0.3)
+          ) {
             status = "manual_review";
-            finding =
-              "One or both cross-referenced fields could not be reliably detected from the provided images. Manual verification recommended.";
-            recommendation =
-              "Re-upload clearer images or manually verify the declarations on the label.";
+            finding = `${rule.title}: Cross-referenced fields contain low-confidence OCR text. Manual verification required.`;
+            evidence = `${rule.fieldToCheck}: ${field.value}, ${referencedFieldName}: ${referencedField.value}`;
           } else {
-            // Compare dates
             const date1 = new Date(field.value);
             const date2 = new Date(referencedField.value);
 
@@ -225,7 +281,7 @@ export const evaluateCompliance = async (extraction, product = null) => {
               status = "needs_attention";
               finding = `${rule.title}: ${rule.fieldToCheck} (${field.value}) must be chronologically after ${referencedFieldName} (${referencedField.value}).`;
               evidence = `${rule.fieldToCheck}: ${field.value}, ${referencedFieldName}: ${referencedField.value}`;
-              recommendation = `Verify that the expiry or best-before date occurs after the manufacture/packing date.`;
+              recommendation = "Verify that the expiry or best-before date occurs after the manufacture/packing date.";
               confidence = Math.min(
                 field.confidence || 0,
                 referencedField.confidence || 0
@@ -252,9 +308,8 @@ export const evaluateCompliance = async (extraction, product = null) => {
       }
     }
 
-    // Persist ComplianceResult with immutable rule snapshot for historical audit integrity
-    const complianceResult = await ComplianceResult.create({
-      assessment: extraction.assessment._id || extraction.assessment,
+    evaluationBatch.push({
+      assessment: assessmentId,
       extraction: extraction._id,
       rule: rule._id,
       ruleSnapshot: {
@@ -270,20 +325,51 @@ export const evaluateCompliance = async (extraction, product = null) => {
       evidence,
       recommendation,
       confidence,
-      checkedAt: new Date(),
+      checkedAt,
     });
-
-    results.push(complianceResult);
   }
 
-  // Calculate compliance statistics
+  // Safe replacement strategy:
+  // Try atomic session transaction first. If unsupported (standalone Mongo),
+  // insert the new batch first, then remove the older batch so no data loss can occur.
+  let savedResults = [];
+  let session = null;
+
+  try {
+    session = await mongoose.startSession();
+    session.startTransaction();
+
+    await ComplianceResult.deleteMany({ assessment: assessmentId }, { session });
+    savedResults = await ComplianceResult.insertMany(evaluationBatch, { session });
+
+    await session.commitTransaction();
+  } catch (txError) {
+    if (session && session.inTransaction()) {
+      await session.abortTransaction();
+    }
+
+    // Fallback replacement strategy: insert new records first, then remove prior records
+    savedResults = await ComplianceResult.insertMany(evaluationBatch);
+    const newResultIds = savedResults.map((r) => r._id);
+
+    await ComplianceResult.deleteMany({
+      assessment: assessmentId,
+      _id: { $nin: newResultIds },
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+
+  // Standardized compliance statistics
   const statistics = {
-    totalRules: results.length,
-    passed: results.filter((r) => r.status === "passed").length,
-    needsAttention: results.filter((r) => r.status === "needs_attention").length,
-    manualReview: results.filter((r) => r.status === "manual_review").length,
-    notApplicable: results.filter((r) => r.status === "not_applicable").length,
-    skipped: results.filter((r) => r.status === "skipped").length,
+    total: savedResults.length,
+    passed: savedResults.filter((r) => r.status === "passed").length,
+    needsAttention: savedResults.filter((r) => r.status === "needs_attention").length,
+    manualReview: savedResults.filter((r) => r.status === "manual_review").length,
+    notApplicable: savedResults.filter((r) => r.status === "not_applicable").length,
+    skipped: savedResults.filter((r) => r.status === "skipped").length,
   };
 
   let overallStatus;
@@ -295,31 +381,7 @@ export const evaluateCompliance = async (extraction, product = null) => {
     overallStatus = "compliant";
   }
 
-  // If assessment document is present, update its lifecycle status to validation_completed
-  if (assessmentDoc && assessmentDoc.assessmentStatus === "ready_for_validation") {
-    assessmentDoc.assessmentStatus = "validation_completed";
-    assessmentDoc.completedAt = new Date();
-    await assessmentDoc.save();
-  }
-
-  return { results, overallStatus, statistics };
+  return { results: savedResults, overallStatus, statistics };
 };
-
-/**
- * Calculate average confidence across all extracted fields in dictionary form.
- */
-function _getAverageConfidence(fields) {
-  const confidences = [];
-
-  for (const key of Object.keys(fields)) {
-    const field = fields[key];
-    if (field && typeof field.confidence === "number") {
-      confidences.push(field.confidence);
-    }
-  }
-
-  if (confidences.length === 0) return 0;
-  return confidences.reduce((sum, c) => sum + c, 0) / confidences.length;
-}
 
 export default evaluateCompliance;

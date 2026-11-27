@@ -8,6 +8,7 @@ import imageRoutes from "./routes/imageRoutes.js";
 import analysisRoutes from "./routes/analysisRoutes.js";
 import extractionReviewRoutes from "./routes/extractionReviewRoutes.js";
 import ruleRoutes from "./routes/ruleRoutes.js";
+import complianceRoutes from "./routes/complianceRoutes.js";
 
 const app = express();
 
@@ -31,5 +32,6 @@ app.use("/api/v1/images", imageRoutes);
 app.use("/api/v1/analysis", analysisRoutes);
 app.use("/api/v1/extractions", extractionReviewRoutes);
 app.use("/api/v1/rules", ruleRoutes);
+app.use("/api/v1/compliance", complianceRoutes);
 
 export default app;

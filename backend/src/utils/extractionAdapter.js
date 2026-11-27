@@ -3,9 +3,10 @@
  * lookup structure optimized for compliance rule evaluations.
  *
  * Handles both flat primitive values and structured/nested objects safely without data loss.
+ * Resolves duplicate field names safely by prioritizing human corrections and higher confidence scores.
  *
  * @param {Object|Array} extraction - An ExtractionResult document or its extractedFields array
- * @returns {Record<string, { value: any, rawValue: any, confidence: number|null, sourceImage: any, isCorrected: boolean, originalValue: any }>}
+ * @returns {Record<string, { value: any, rawValue: any, confidence: number|null, sourceImage: any, isCorrected: boolean, originalValue: any, editReason: string|null, correctedAt: Date|null, correctedBy: any }>}
  */
 export const adaptExtractedFieldsToDictionary = (extraction) => {
     const dictionary = {};
@@ -47,12 +48,28 @@ export const adaptExtractedFieldsToDictionary = (extraction) => {
             value = value.value;
         }
 
+        const isCorrected = Boolean(item.isCorrected);
+        const confidence = typeof item.confidence === "number" ? item.confidence : null;
+
+        // Handle duplicate fields safely:
+        // 1. A human-corrected field always supersedes an uncorrected duplicate
+        // 2. If neither is corrected, prefer the one with higher confidence score
+        if (dictionary[fieldName]) {
+            const existing = dictionary[fieldName];
+            if (!isCorrected && existing.isCorrected) {
+                continue;
+            }
+            if (!isCorrected && !existing.isCorrected && (confidence || 0) < (existing.confidence || 0)) {
+                continue;
+            }
+        }
+
         dictionary[fieldName] = {
             value,
             rawValue,
-            confidence: typeof item.confidence === "number" ? item.confidence : null,
+            confidence,
             sourceImage: item.sourceImage || null,
-            isCorrected: Boolean(item.isCorrected),
+            isCorrected,
             originalValue: item.originalValue !== undefined ? item.originalValue : null,
             editReason: item.editReason || null,
             correctedAt: item.correctedAt || null,
