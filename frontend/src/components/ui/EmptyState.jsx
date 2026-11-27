@@ -14,7 +14,7 @@ export const EmptyState = ({
       className={`flex flex-col items-center justify-center text-center p-12 bg-white rounded-2xl border border-dashed border-slate-300 ${className}`}
     >
       {Icon && (
-        <div className="w-14 h-14 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 mb-4 shadow-2xs">
+        <div className="w-14 h-14 rounded-2xl bg-teal-50 flex items-center justify-center text-teal-700 mb-4 shadow-2xs">
           <Icon className="w-7 h-7" />
         </div>
       )}

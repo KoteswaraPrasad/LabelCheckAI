@@ -173,22 +173,22 @@ export const LandingPage = () => {
   const currentSample = SAMPLE_INSPECTIONS[activeSample];
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 selection:bg-blue-600 selection:text-white font-sans relative overflow-x-hidden">
+    <div className="min-h-screen bg-white text-slate-900 selection:bg-teal-700 selection:text-white font-sans relative overflow-x-hidden">
       {/* Background Grid Pattern & Ambient Glow */}
       <div className="absolute inset-0 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:20px_20px] pointer-events-none opacity-70" />
-      <div className="absolute top-0 right-0 w-[550px] h-[550px] bg-gradient-to-b from-blue-100/60 via-blue-50/30 to-transparent rounded-full blur-3xl pointer-events-none -z-10 transform translate-x-1/3 -translate-y-1/4" />
-      <div className="absolute top-48 left-0 w-[400px] h-[400px] bg-gradient-to-r from-indigo-50/50 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute top-0 right-0 w-[550px] h-[550px] bg-gradient-to-b from-teal-100/40 via-teal-50/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10 transform translate-x-1/3 -translate-y-1/4" />
+      <div className="absolute top-48 left-0 w-[400px] h-[400px] bg-gradient-to-r from-teal-50/50 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
 
       {/* Top Navbar */}
       <header className="relative z-20 border-b border-slate-100/80 backdrop-blur-md bg-white/80 sticky top-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform duration-200">
+            <div className="w-10 h-10 rounded-xl bg-teal-700 flex items-center justify-center text-white shadow-md shadow-teal-950/20 group-hover:scale-105 transition-transform duration-200">
               <Scan className="w-5 h-5 stroke-[2.2]" />
             </div>
             <span className="text-xl font-bold tracking-tight text-slate-900">
-              LabelCheck <span className="text-blue-600 font-extrabold">AI</span>
+              LabelCheck <span className="text-teal-700 font-extrabold">AI</span>
             </span>
           </Link>
 
@@ -226,7 +226,7 @@ export const LandingPage = () => {
               <Button
                 variant="primary"
                 onClick={() => navigate("/dashboard")}
-                className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl px-4 py-2 font-semibold shadow-xs"
+                className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl px-4 py-2 font-semibold shadow-xs"
               >
                 Go to Dashboard
               </Button>
@@ -240,7 +240,7 @@ export const LandingPage = () => {
                 </Link>
                 <Link
                   to="/register"
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm px-4 py-2 rounded-xl shadow-xs transition-all duration-150 inline-flex items-center"
+                  className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-sm px-4 py-2 rounded-xl shadow-xs transition-all duration-150 inline-flex items-center"
                 >
                   Get Started
                 </Link>
@@ -254,15 +254,15 @@ export const LandingPage = () => {
       <section className="relative pt-16 pb-20 sm:pt-24 sm:pb-28">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center sm:text-left">
           {/* Pill Badge */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50/80 border border-blue-200/70 text-blue-700 text-xs font-semibold shadow-2xs mb-8">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-teal-50/80 border border-teal-200/70 text-teal-800 text-xs font-semibold shadow-2xs mb-8">
+            <Sparkles className="w-3.5 h-3.5 text-teal-700" />
             <span>AI-assisted Legal Metrology review</span>
           </div>
 
           {/* Main Headline */}
           <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-slate-900 leading-[1.08]">
             Make Every Product Label{" "}
-            <span className="text-blue-600 block sm:inline">
+            <span className="text-teal-700 block sm:inline">
               Compliance-Ready.
             </span>
           </h1>
@@ -278,7 +278,7 @@ export const LandingPage = () => {
           <div className="mt-9 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
             <button
               onClick={() => navigate(isAuthenticated ? "/dashboard" : "/register")}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-base px-6 py-3.5 rounded-xl shadow-sm hover:shadow transition-all inline-flex items-center justify-center gap-2 group cursor-pointer"
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-base px-6 py-3.5 rounded-xl shadow-sm hover:shadow transition-all inline-flex items-center justify-center gap-2 group cursor-pointer"
             >
               <span>Start inspecting</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
@@ -366,7 +366,7 @@ export const LandingPage = () => {
               <div className="lg:col-span-5 bg-slate-100/70 p-6 flex flex-col justify-between relative border-b lg:border-b-0 lg:border-r border-slate-200/80">
                 {/* Floating Inspection Toolbar */}
                 <div className="self-center bg-white/95 backdrop-blur-xs rounded-full border border-slate-200 shadow-md px-3 py-1.5 flex items-center gap-2 text-slate-700 mb-6">
-                  <button className="p-1.5 hover:bg-slate-100 rounded-full transition-colors text-blue-600" title="Detect Panels">
+                  <button className="p-1.5 hover:bg-slate-100 rounded-full transition-colors text-teal-700" title="Detect Panels">
                     <Crop className="w-3.5 h-3.5" />
                   </button>
                   <button className="p-1.5 hover:bg-slate-100 rounded-full transition-colors text-slate-600" title="OCR Text">
@@ -382,7 +382,7 @@ export const LandingPage = () => {
                 </div>
 
                 {/* Simulated Product Package Graphic */}
-                <div className="relative mx-auto my-auto w-64 h-80 rounded-2xl bg-gradient-to-b from-blue-900 to-slate-900 shadow-xl border-2 border-slate-700/50 p-4 flex flex-col justify-between text-white overflow-hidden">
+                <div className="relative mx-auto my-auto w-64 h-80 rounded-2xl bg-gradient-to-b from-teal-950 to-slate-900 shadow-xl border-2 border-teal-800/40 p-4 flex flex-col justify-between text-white overflow-hidden">
                   {/* Subtle packaging design elements */}
                   <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/20 rounded-full blur-xl pointer-events-none" />
 
@@ -435,7 +435,7 @@ export const LandingPage = () => {
                 <div>
                   <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
                     <div>
-                      <span className="text-xs font-bold text-blue-600 uppercase tracking-wider block">
+                      <span className="text-xs font-bold text-teal-700 uppercase tracking-wider block">
                         Legal Metrology Inspection Engine
                       </span>
                       <h3 className="text-lg font-bold text-slate-900 mt-0.5">
@@ -511,7 +511,7 @@ export const LandingPage = () => {
                   </span>
                   <button
                     onClick={() => navigate(isAuthenticated ? "/assessments" : "/register")}
-                    className="text-xs font-bold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-bold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 cursor-pointer"
                   >
                     Inspect your own packages <ArrowRight className="w-3.5 h-3.5" />
                   </button>
@@ -526,7 +526,7 @@ export const LandingPage = () => {
       <section id="features" className="py-20 sm:py-28 bg-slate-50 border-y border-slate-200/70">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-16">
-            <span className="text-xs font-bold text-blue-600 uppercase tracking-widest">
+            <span className="text-xs font-bold text-teal-700 uppercase tracking-widest">
               Core Capabilities
             </span>
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mt-2">
@@ -539,7 +539,7 @@ export const LandingPage = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             <div className="bg-white rounded-2xl p-7 border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
-              <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-5">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mb-5">
                 <Crop className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-slate-900">
@@ -551,7 +551,7 @@ export const LandingPage = () => {
             </div>
 
             <div className="bg-white rounded-2xl p-7 border border-slate-200 shadow-xs hover:shadow-md transition-shadow">
-              <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-5">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mb-5">
                 <FileCheck2 className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-slate-900">
@@ -581,7 +581,7 @@ export const LandingPage = () => {
       <section id="how-it-works" className="py-20 sm:py-28 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-16">
-            <span className="text-xs font-bold text-blue-600 uppercase tracking-widest">
+            <span className="text-xs font-bold text-teal-700 uppercase tracking-widest">
               Simple 4-Step Workflow
             </span>
             <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mt-2">
@@ -613,7 +613,7 @@ export const LandingPage = () => {
               },
             ].map((item, i) => (
               <div key={i} className="relative p-6 rounded-2xl bg-slate-50 border border-slate-200/80">
-                <span className="text-3xl font-extrabold text-blue-600/30 font-mono block mb-3">
+                <span className="text-3xl font-extrabold text-teal-700/25 font-mono block mb-3">
                   {item.step}
                 </span>
                 <h4 className="text-base font-bold text-slate-900">{item.title}</h4>
@@ -627,10 +627,10 @@ export const LandingPage = () => {
       </section>
 
       {/* About & Regulatory Framework Section */}
-      <section id="about" className="py-20 bg-slate-900 text-white relative overflow-hidden">
+      <section id="about" className="py-20 bg-slate-950 text-white relative overflow-hidden border-t border-slate-800">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="text-center mb-12">
-            <span className="text-xs font-bold text-blue-400 uppercase tracking-widest">
+            <span className="text-xs font-bold text-teal-400 uppercase tracking-widest">
               Regulatory Standards
             </span>
             <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight mt-2">
@@ -642,7 +642,7 @@ export const LandingPage = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-8">
-            <div className="bg-slate-800/80 p-6 rounded-2xl border border-slate-700/80">
+            <div className="bg-slate-900/90 p-6 rounded-2xl border border-slate-800">
               <h4 className="text-base font-bold text-white flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400" /> What LabelCheck AI Does
               </h4>
@@ -654,9 +654,9 @@ export const LandingPage = () => {
               </ul>
             </div>
 
-            <div className="bg-slate-800/80 p-6 rounded-2xl border border-slate-700/80">
+            <div className="bg-slate-900/90 p-6 rounded-2xl border border-slate-800">
               <h4 className="text-base font-bold text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-blue-400" /> What Requires Physical Inspection
+                <ShieldCheck className="w-5 h-5 text-teal-400" /> What Requires Physical Inspection
               </h4>
               <ul className="mt-4 space-y-2 text-xs text-slate-300">
                 <li>• Physical gross weight and net fill verification on scales.</li>
@@ -670,7 +670,7 @@ export const LandingPage = () => {
           <div className="mt-12 text-center">
             <button
               onClick={() => navigate(isAuthenticated ? "/dashboard" : "/register")}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-md transition-all inline-flex items-center gap-2 cursor-pointer"
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-md transition-all inline-flex items-center gap-2 cursor-pointer"
             >
               Start using LabelCheck AI <ArrowRight className="w-4 h-4" />
             </button>
@@ -682,11 +682,11 @@ export const LandingPage = () => {
       <footer className="bg-white border-t border-slate-200 py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center text-white">
+            <div className="w-8 h-8 rounded-xl bg-teal-700 flex items-center justify-center text-white">
               <Scan className="w-4 h-4" />
             </div>
             <span className="font-bold text-base text-slate-900">
-              LabelCheck<span className="text-blue-600">AI</span>
+              LabelCheck<span className="text-teal-700 font-extrabold">AI</span>
             </span>
             <span className="text-xs text-slate-400 ml-2">
               © {new Date().getFullYear()} LabelCheck AI. All rights reserved.

@@ -40,7 +40,7 @@ export const Input = forwardRef(
             required={required}
             className={`block w-full rounded-lg border text-sm transition-colors duration-150 py-2.5 ${
               Icon ? "pl-9" : "pl-3.5"
-            } pr-3.5 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 ${
+            } pr-3.5 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-700 ${
               error
                 ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/20"
                 : "border-slate-300"

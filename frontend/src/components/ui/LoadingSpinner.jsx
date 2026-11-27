@@ -10,7 +10,7 @@ export const LoadingSpinner = ({ size = "md", message, className = "" }) => {
 
   return (
     <div className={`flex flex-col items-center justify-center gap-3 py-6 ${className}`}>
-      <Loader2 className={`${sizeClasses[size]} animate-spin text-indigo-600`} />
+      <Loader2 className={`${sizeClasses[size]} animate-spin text-teal-700`} />
       {message && <p className="text-sm font-medium text-slate-500 animate-pulse">{message}</p>}
     </div>
   );

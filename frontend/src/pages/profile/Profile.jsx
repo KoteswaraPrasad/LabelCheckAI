@@ -122,9 +122,9 @@ export const Profile = () => {
       </div>
 
       {/* User Info Overview Banner */}
-      <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 bg-gradient-to-r from-slate-900 to-indigo-950 text-white border-slate-800">
+      <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 bg-gradient-to-r from-slate-950 via-slate-900 to-teal-950 text-white border-slate-800">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-indigo-600/30 border border-indigo-400/40 text-indigo-300 flex items-center justify-center font-bold text-2xl shadow-inner">
+          <div className="w-16 h-16 rounded-2xl bg-teal-700/30 border border-teal-500/40 text-teal-300 flex items-center justify-center font-bold text-2xl shadow-inner">
             {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
           </div>
           <div>
@@ -132,7 +132,7 @@ export const Profile = () => {
               <h2 className="text-xl font-bold tracking-tight text-white">
                 {user?.name || "User"}
               </h2>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30">
                 {user?.role || "user"}
               </span>
               <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 inline-flex items-center gap-1">

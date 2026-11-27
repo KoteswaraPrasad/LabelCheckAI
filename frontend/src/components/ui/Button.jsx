@@ -17,17 +17,17 @@ export const Button = ({
 
   const variants = {
     primary:
-      "bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm hover:shadow focus:ring-indigo-500",
+      "bg-teal-700 hover:bg-teal-800 text-white shadow-xs focus:ring-teal-600/30",
     secondary:
       "bg-slate-100 hover:bg-slate-200 text-slate-800 focus:ring-slate-400",
     outline:
-      "border border-slate-300 hover:bg-slate-50 text-slate-700 focus:ring-indigo-500",
+      "border border-slate-300 hover:bg-teal-50/50 hover:text-teal-900 hover:border-teal-300 text-slate-700 focus:ring-teal-500/20",
     danger:
-      "bg-rose-600 hover:bg-rose-700 text-white shadow-sm hover:shadow focus:ring-rose-500",
+      "bg-rose-600 hover:bg-rose-700 text-white shadow-xs focus:ring-rose-500",
     ghost:
       "text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:ring-slate-400",
     white:
-      "bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 shadow-xs focus:ring-slate-300",
+      "bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 shadow-2xs focus:ring-slate-300",
   };
 
   const sizes = {

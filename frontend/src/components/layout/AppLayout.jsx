@@ -11,6 +11,7 @@ import {
   X,
   ShieldCheck,
   ChevronRight,
+  Scale,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -30,6 +31,9 @@ export const AppLayout = () => {
     { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
     { name: "Products", path: "/products", icon: Package },
     { name: "Assessments", path: "/assessments", icon: ClipboardCheck },
+    ...(user?.role === "admin"
+      ? [{ name: "Legal Rules", path: "/rules", icon: Scale }]
+      : []),
     { name: "Profile", path: "/profile", icon: UserCircle },
   ];
 
@@ -39,21 +43,22 @@ export const AppLayout = () => {
     if (current) return current.name;
     if (location.pathname.startsWith("/products/")) return "Product Details";
     if (location.pathname.startsWith("/assessments/")) return "Assessment Details";
+    if (location.pathname.startsWith("/rules")) return "Legal Rules Management";
     return "Dashboard";
   };
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-slate-900 border-r border-slate-800 text-white shrink-0 fixed inset-y-0 z-30">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-slate-950 border-r border-slate-800/80 text-white shrink-0 fixed inset-y-0 z-30">
         {/* Brand Header */}
         <div className="h-16 flex items-center gap-3 px-6 border-b border-slate-800/80">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-teal-700 to-teal-600 flex items-center justify-center text-white shadow-md shadow-teal-950/40">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
             <span className="font-bold text-base tracking-tight text-white block leading-tight">
-              LabelCheck<span className="text-indigo-400">AI</span>
+              LabelCheck<span className="text-teal-400">AI</span>
             </span>
             <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase block">
               Compliance Review
@@ -75,8 +80,8 @@ export const AppLayout = () => {
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
                     isActive
-                      ? "bg-indigo-600 text-white shadow-xs font-semibold"
-                      : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+                      ? "bg-teal-700 text-white shadow-xs font-semibold"
+                      : "text-slate-300 hover:text-white hover:bg-slate-900/90"
                   }`
                 }
               >
@@ -88,10 +93,10 @@ export const AppLayout = () => {
         </div>
 
         {/* User Card & Logout Footer */}
-        <div className="p-4 border-t border-slate-800/80 bg-slate-950/40">
+        <div className="p-4 border-t border-slate-800/80 bg-slate-950">
           <div className="flex items-center justify-between gap-3 p-2 rounded-xl">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-full bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center font-bold text-sm shrink-0">
+              <div className="w-9 h-9 rounded-full bg-teal-950/80 border border-teal-500/30 text-teal-400 flex items-center justify-center font-bold text-sm shrink-0">
                 {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
               </div>
               <div className="min-w-0">
@@ -106,7 +111,7 @@ export const AppLayout = () => {
             <button
               onClick={handleLogout}
               title="Sign Out"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-900 transition-colors"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -124,17 +129,17 @@ export const AppLayout = () => {
 
       {/* Mobile Drawer Menu */}
       <div
-        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-slate-900 border-r border-slate-800 flex flex-col transform transition-transform duration-200 ease-in-out ${
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-slate-950 border-r border-slate-800 flex flex-col transform transition-transform duration-200 ease-in-out ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center text-white">
+            <div className="w-8 h-8 rounded-xl bg-teal-700 flex items-center justify-center text-white">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <span className="font-bold text-base text-white">
-              LabelCheck<span className="text-indigo-400">AI</span>
+              LabelCheck<span className="text-teal-400">AI</span>
             </span>
           </div>
           <button
@@ -156,8 +161,8 @@ export const AppLayout = () => {
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${
                     isActive
-                      ? "bg-indigo-600 text-white font-semibold"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                      ? "bg-teal-700 text-white font-semibold"
+                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
                   }`
                 }
               >
@@ -208,7 +213,7 @@ export const AppLayout = () => {
               <span className="text-xs font-semibold text-slate-700 hidden sm:inline">
                 {user?.name || "User"}
               </span>
-              <div className="w-7 h-7 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center font-bold text-xs">
+              <div className="w-7 h-7 rounded-full bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center font-bold text-xs">
                 {user?.name ? user.name.charAt(0).toUpperCase() : "U"}
               </div>
             </Link>

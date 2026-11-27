@@ -303,7 +303,7 @@ export const ProductList = () => {
                       className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
                     >
                       <td className="py-4 px-6">
-                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                        <div className="font-semibold text-slate-900 group-hover:text-teal-700 transition-colors">
                           {product.productName}
                         </div>
                         {product.brand && (
@@ -360,7 +360,7 @@ export const ProductList = () => {
                               e.stopPropagation();
                               navigate(`/products/${product._id}`);
                             }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 hover:bg-teal-50 transition-colors"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -470,7 +470,7 @@ export const ProductList = () => {
               name="description"
               rows={3}
               placeholder="Add any specific variant details, packaging materials, or package type..."
-              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-700"
               value={formData.description}
               onChange={handleFormChange}
             />
@@ -542,7 +542,7 @@ export const ProductList = () => {
             <textarea
               name="description"
               rows={3}
-              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-700"
               value={formData.description}
               onChange={handleFormChange}
             />

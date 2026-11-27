@@ -53,7 +53,7 @@ export const Login = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/20 mb-4">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 mb-4">
           <ShieldCheck className="w-6 h-6" />
         </div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -128,7 +128,7 @@ export const Login = () => {
               Don't have an account yet?{" "}
               <Link
                 to="/register"
-                className="font-semibold text-indigo-600 hover:text-indigo-500 inline-flex items-center gap-1 ml-1"
+                className="font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 ml-1"
               >
                 Create one now <ArrowRight className="w-3 h-3" />
               </Link>

@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/common/ProtectedRoute";
+import AdminRoute from "./components/common/AdminRoute";
 import AppLayout from "./components/layout/AppLayout";
 
 // Pages
@@ -13,6 +14,7 @@ import ProductList from "./pages/products/ProductList";
 import ProductDetail from "./pages/products/ProductDetail";
 import AssessmentList from "./pages/assessments/AssessmentList";
 import AssessmentDetail from "./pages/assessments/AssessmentDetail";
+import RuleList from "./pages/rules/RuleList";
 import Profile from "./pages/profile/Profile";
 import NotFound from "./pages/NotFound";
 
@@ -36,7 +38,7 @@ function App() {
             },
             success: {
               iconTheme: {
-                primary: "#2563eb",
+                primary: "#0f766e",
                 secondary: "#ffffff",
               },
             },
@@ -69,6 +71,14 @@ function App() {
             <Route path="/products/:id" element={<ProductDetail />} />
             <Route path="/assessments" element={<AssessmentList />} />
             <Route path="/assessments/:id" element={<AssessmentDetail />} />
+            <Route
+              path="/rules"
+              element={
+                <AdminRoute>
+                  <RuleList />
+                </AdminRoute>
+              }
+            />
             <Route path="/profile" element={<Profile />} />
           </Route>
 

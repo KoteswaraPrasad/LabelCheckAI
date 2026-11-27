@@ -248,7 +248,7 @@ export const ProductDetail = () => {
                     onClick={() => navigate(`/assessments/${a._id}`)}
                     className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
                   >
-                    <td className="py-3 font-mono text-xs text-slate-600 group-hover:text-indigo-600 font-medium">
+                    <td className="py-3 font-mono text-xs text-slate-600 group-hover:text-teal-700 font-medium">
                       #{a._id.substring(a._id.length - 8)}
                     </td>
                     <td className="py-3">
@@ -270,7 +270,7 @@ export const ProductDetail = () => {
                       })}
                     </td>
                     <td className="py-3 text-right">
-                      <span className="p-1 rounded text-slate-400 group-hover:text-indigo-600 inline-flex items-center">
+                      <span className="p-1 rounded text-slate-400 group-hover:text-teal-700 inline-flex items-center">
                         <ArrowRight className="w-4 h-4" />
                       </span>
                     </td>
@@ -297,7 +297,7 @@ export const ProductDetail = () => {
             <textarea
               rows={3}
               placeholder="e.g. Front and back label inspection for batch #2026-A..."
-              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-700"
               value={assessmentNotes}
               onChange={(e) => setAssessmentNotes(e.target.value)}
             />

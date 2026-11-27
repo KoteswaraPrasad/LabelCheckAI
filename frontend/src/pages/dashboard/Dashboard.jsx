@@ -81,9 +81,9 @@ export const Dashboard = () => {
   return (
     <div className="space-y-8">
       {/* Welcome Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 sm:p-8 border border-slate-800 shadow-sm">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-teal-950 text-white p-6 sm:p-8 border border-slate-800/80 shadow-sm">
         <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-400/20 text-indigo-300 text-xs font-semibold mb-3">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-400/20 text-teal-300 text-xs font-semibold mb-3">
             <Sparkles className="w-3.5 h-3.5" /> Legal Metrology Compliance Assistant
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
@@ -113,13 +113,13 @@ export const Dashboard = () => {
         </div>
 
         {/* Subtle Decorative Background Graphic */}
-        <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-indigo-600/10 rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-teal-600/10 rounded-full blur-2xl pointer-events-none" />
       </div>
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         <Card hover className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+          <div className="w-12 h-12 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-700 shrink-0">
             <Package className="w-6 h-6" />
           </div>
           <div className="min-w-0">
@@ -174,7 +174,7 @@ export const Dashboard = () => {
           action={
             <Link
               to="/assessments"
-              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1"
+              className="text-xs font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1"
             >
               View all <ArrowRight className="w-3.5 h-3.5" />
             </Link>
@@ -209,7 +209,7 @@ export const Dashboard = () => {
                     className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
                     onClick={() => navigate(`/assessments/${assessment._id}`)}
                   >
-                    <td className="py-3.5 pl-2 font-medium text-slate-900 group-hover:text-indigo-600 transition-colors">
+                    <td className="py-3.5 pl-2 font-medium text-slate-900 group-hover:text-teal-700 transition-colors">
                       {assessment.product?.productName || "Unknown Product"}
                       {assessment.product?.brand && (
                         <span className="block text-xs font-normal text-slate-400">
@@ -236,7 +236,7 @@ export const Dashboard = () => {
                     <td className="py-3.5 text-right pr-2">
                       <Link
                         to={`/assessments/${assessment._id}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 inline-flex items-center"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 hover:bg-teal-50 inline-flex items-center"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <ArrowRight className="w-4 h-4" />

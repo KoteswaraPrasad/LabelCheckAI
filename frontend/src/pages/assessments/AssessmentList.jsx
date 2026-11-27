@@ -253,11 +253,11 @@ export const AssessmentList = () => {
                       onClick={() => navigate(`/assessments/${a._id}`)}
                       className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
                     >
-                      <td className="py-4 px-6 font-mono text-xs text-slate-600 font-medium group-hover:text-indigo-600">
+                      <td className="py-4 px-6 font-mono text-xs text-slate-600 font-medium group-hover:text-teal-700">
                         #{a._id.substring(a._id.length - 8)}
                       </td>
                       <td className="py-4 px-6">
-                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                        <div className="font-semibold text-slate-900 group-hover:text-teal-700 transition-colors">
                           {a.product?.productName || "Unknown Product"}
                         </div>
                         {a.product?.brand && (
@@ -294,7 +294,7 @@ export const AssessmentList = () => {
                               e.stopPropagation();
                               navigate(`/assessments/${a._id}`);
                             }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 hover:bg-teal-50 transition-colors"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -393,7 +393,7 @@ export const AssessmentList = () => {
             <textarea
               rows={3}
               placeholder="e.g. Batch Q3 2026 inspection. Verify Net Qty, MRP, and FSSAI declaration..."
-              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600"
+              className="block w-full rounded-lg border border-slate-300 text-sm py-2.5 px-3.5 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-700"
               value={assessmentNotes}
               onChange={(e) => setAssessmentNotes(e.target.value)}
             />
