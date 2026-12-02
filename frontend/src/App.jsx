@@ -14,6 +14,7 @@ import ProductList from "./pages/products/ProductList";
 import ProductDetail from "./pages/products/ProductDetail";
 import AssessmentList from "./pages/assessments/AssessmentList";
 import AssessmentDetail from "./pages/assessments/AssessmentDetail";
+import AssessmentReport from "./pages/reports/AssessmentReport";
 import RuleList from "./pages/rules/RuleList";
 import Profile from "./pages/profile/Profile";
 import NotFound from "./pages/NotFound";
@@ -71,6 +72,7 @@ function App() {
             <Route path="/products/:id" element={<ProductDetail />} />
             <Route path="/assessments" element={<AssessmentList />} />
             <Route path="/assessments/:id" element={<AssessmentDetail />} />
+            <Route path="/assessments/:id/report" element={<AssessmentReport />} />
             <Route
               path="/rules"
               element={
