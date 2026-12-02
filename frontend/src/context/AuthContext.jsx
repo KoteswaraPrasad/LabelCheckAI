@@ -13,6 +13,7 @@ export const AuthProvider = ({ children }) => {
   });
   const [token, setToken] = useState(() => localStorage.getItem("labelcheck_token"));
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Validate and sync active session on mount
   useEffect(() => {
@@ -74,8 +75,12 @@ export const AuthProvider = ({ children }) => {
   const logout = useCallback(() => {
     localStorage.removeItem("labelcheck_token");
     localStorage.removeItem("labelcheck_user");
+    setIsLoggingOut(true);
     setToken(null);
     setUser(null);
+    setTimeout(() => {
+      setIsLoggingOut(false);
+    }, 100);
   }, []);
 
   const updateUser = useCallback((updatedUserData) => {
@@ -90,6 +95,7 @@ export const AuthProvider = ({ children }) => {
     user,
     token,
     isLoading,
+    isLoggingOut,
     isAuthenticated: Boolean(token && user),
     login,
     register,

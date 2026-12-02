@@ -8,7 +8,7 @@ import LoadingSpinner from "../ui/LoadingSpinner";
  * Standard non-admin users are automatically redirected to /dashboard.
  */
 export const AdminRoute = ({ children }) => {
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading, isLoggingOut } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -20,6 +20,9 @@ export const AdminRoute = ({ children }) => {
   }
 
   if (!isAuthenticated) {
+    if (isLoggingOut) {
+      return <Navigate to="/" replace />;
+    }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
