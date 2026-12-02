@@ -44,7 +44,9 @@ export const AssessmentList = () => {
     totalPages: 1,
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedStatus, setSelectedStatus] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState(
+    () => searchParams.get("status") || ""
+  );
 
   // Create Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(
