@@ -2,7 +2,11 @@
 
 @layer base {
   body {
-    @apply bg-slate-50/80 text-slate-900 antialiased font-sans min-h-screen selection:bg-teal-700 selection:text-white;
+    background-color: #f4f7f5;
+    color: #0f1f1a;
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      sans-serif;
+    @apply antialiased min-h-screen selection:bg-[#047857] selection:text-white;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }

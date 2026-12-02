@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import useAuth from "../../context/useAuth";
+import ClassicNavbar from "../../components/ClassicNavbar";
+import GlassNavbar from "../../components/GlassNavbar";
 import { ShieldCheck, User, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import Button from "../../components/ui/Button";
 import Input from "../../components/ui/Input";
 import toast from "react-hot-toast";
 
 export const Register = () => {
-  const { register } = useAuth();
+  const { register, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -65,21 +67,27 @@ export const Register = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#F4F7F5] text-[#0F1F1A] flex flex-col">
+      {isAuthenticated ? <GlassNavbar /> : <ClassicNavbar />}
+      <div
+        className={`flex-1 flex flex-col justify-center py-12 sm:px-6 lg:px-8 ${
+          isAuthenticated ? "lc-auth-main" : ""
+        }`}
+      >
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-950/20 mb-4">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#047857] text-white shadow-lg shadow-emerald-950/15 mb-4">
           <ShieldCheck className="w-6 h-6" />
         </div>
-        <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+        <h2 className="text-2xl font-bold tracking-tight text-[#0F1F1A]">
           Create an Account
         </h2>
-        <p className="mt-1.5 text-xs text-slate-500">
+        <p className="mt-1.5 text-xs text-[#3F524A]">
           Start verifying product label compliance under Legal Metrology standards
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="bg-white py-8 px-6 sm:px-10 shadow-sm border border-slate-200/80 rounded-2xl">
+        <div className="bg-white py-8 px-6 sm:px-10 shadow-sm border border-[#E3EAE6] rounded-2xl">
           {error && (
             <div className="mb-6 p-3.5 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-700 text-xs font-medium">
               {error}
@@ -160,18 +168,19 @@ export const Register = () => {
             </div>
           </form>
 
-          <div className="mt-6 pt-6 border-t border-slate-100 text-center">
-            <p className="text-xs text-slate-500">
+          <div className="mt-6 pt-6 border-t border-[#E3EAE6] text-center">
+            <p className="text-xs text-[#3F524A]">
               Already have an account?{" "}
               <Link
                 to="/login"
-                className="font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 ml-1"
+                className="font-semibold text-[#047857] hover:text-[#065f46] inline-flex items-center gap-1 ml-1"
               >
                 Sign in here <ArrowRight className="w-3 h-3" />
               </Link>
             </p>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

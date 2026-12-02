@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import useAuth from "../context/useAuth";
+import ClassicNavbar from "../components/ClassicNavbar";
+import GlassNavbar from "../components/GlassNavbar";
+import sampleCashews from "../assets/sample-cashews.jpg";
+import sampleFacewash from "../assets/sample-facewash.jpg";
+import sampleCleaner from "../assets/sample-cleaner.jpg";
 import {
   Scan,
   Sparkles,
@@ -15,7 +21,6 @@ import {
   FileCheck2,
   ShieldAlert,
 } from "lucide-react";
-import Button from "../components/ui/Button";
 
 const SAMPLE_INSPECTIONS = {
   cashews: {
@@ -23,7 +28,8 @@ const SAMPLE_INSPECTIONS = {
     title: "INS-10428 · Salted Cashews",
     productName: "Premium Roasted & Salted Cashews",
     category: "Packaged Food",
-    brand: "NutriDelight Foods",
+    brand: "NutriBite",
+    image: sampleCashews,
     overallStatus: "needs_attention",
     statusLabel: "Needs Attention",
     rules: [
@@ -75,6 +81,7 @@ const SAMPLE_INSPECTIONS = {
     productName: "Soothing Aloe & Tea Tree Face Cleanser",
     category: "Cosmetics & Personal Care",
     brand: "GlowAura Botanicals",
+    image: sampleFacewash,
     overallStatus: "passed",
     statusLabel: "Compliance-Ready",
     rules: [
@@ -126,6 +133,7 @@ const SAMPLE_INSPECTIONS = {
     productName: "Active Citrus Floor Cleaner & Sanitizer",
     category: "Household Cleaning",
     brand: "SparkClean Pro",
+    image: sampleCleaner,
     overallStatus: "needs_attention",
     statusLabel: "Needs Attention",
     rules: [
@@ -173,85 +181,23 @@ export const LandingPage = () => {
   const currentSample = SAMPLE_INSPECTIONS[activeSample];
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 selection:bg-teal-700 selection:text-white font-sans relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#F4F7F5] text-[#0F1F1A] selection:bg-[#047857] selection:text-white font-sans relative overflow-x-hidden">
       {/* Background Grid Pattern & Ambient Glow */}
-      <div className="absolute inset-0 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:20px_20px] pointer-events-none opacity-70" />
-      <div className="absolute top-0 right-0 w-[550px] h-[550px] bg-gradient-to-b from-teal-100/40 via-teal-50/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10 transform translate-x-1/3 -translate-y-1/4" />
-      <div className="absolute top-48 left-0 w-[400px] h-[400px] bg-gradient-to-r from-teal-50/50 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute inset-0 bg-[radial-gradient(#E3EAE6_1px,transparent_1px)] [background-size:20px_20px] pointer-events-none opacity-80" />
+      <div className="absolute top-0 right-0 w-[550px] h-[550px] bg-gradient-to-b from-emerald-100/40 via-emerald-50/20 to-transparent rounded-full blur-3xl pointer-events-none -z-10 transform translate-x-1/3 -translate-y-1/4" />
+      <div className="absolute top-48 left-0 w-[400px] h-[400px] bg-gradient-to-r from-emerald-50/50 to-transparent rounded-full blur-3xl pointer-events-none -z-10" />
 
-      {/* Top Navbar */}
-      <header className="relative z-20 border-b border-slate-100/80 backdrop-blur-md bg-white/80 sticky top-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-10 h-10 rounded-xl bg-teal-700 flex items-center justify-center text-white shadow-md shadow-teal-950/20 group-hover:scale-105 transition-transform duration-200">
-              <Scan className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-slate-900">
-              LabelCheck <span className="text-teal-700 font-extrabold">AI</span>
-            </span>
-          </Link>
-
-          {/* Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
-            <a
-              href="#features"
-              className="hover:text-slate-900 transition-colors"
-            >
-              Features
-            </a>
-            <a
-              href="#how-it-works"
-              className="hover:text-slate-900 transition-colors"
-            >
-              How It Works
-            </a>
-            <a
-              href="#demo"
-              className="hover:text-slate-900 transition-colors"
-            >
-              Live Demo
-            </a>
-            <a
-              href="#about"
-              className="hover:text-slate-900 transition-colors"
-            >
-              About
-            </a>
-          </nav>
-
-          {/* Auth Actions */}
-          <div className="flex items-center gap-4">
-            {isAuthenticated ? (
-              <Button
-                variant="primary"
-                onClick={() => navigate("/dashboard")}
-                className="bg-teal-700 hover:bg-teal-800 text-white rounded-xl px-4 py-2 font-semibold shadow-xs"
-              >
-                Go to Dashboard
-              </Button>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="text-sm font-semibold text-slate-700 hover:text-slate-900 transition-colors px-2 py-1.5"
-                >
-                  Login
-                </Link>
-                <Link
-                  to="/register"
-                  className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-sm px-4 py-2 rounded-xl shadow-xs transition-all duration-150 inline-flex items-center"
-                >
-                  Get Started
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
+      {/* Auth-Aware Navbar */}
+      {isAuthenticated ? <GlassNavbar /> : <ClassicNavbar />}
 
       {/* Hero Section */}
-      <section className="relative pt-16 pb-20 sm:pt-24 sm:pb-28">
+      <section
+        className={`relative pb-20 sm:pb-28 ${
+          isAuthenticated
+            ? "pt-28 sm:pt-32"
+            : "pt-16 sm:pt-24"
+        }`}
+      >
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center sm:text-left">
           {/* Pill Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-teal-50/80 border border-teal-200/70 text-teal-800 text-xs font-semibold shadow-2xs mb-8">
@@ -376,53 +322,43 @@ export const LandingPage = () => {
                     <LinkIcon className="w-3.5 h-3.5" />
                   </button>
                   <div className="h-3.5 w-px bg-slate-200 mx-0.5" />
-                  <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                    Needs Attention
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                      currentSample.overallStatus === "passed"
+                        ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                        : "text-amber-700 bg-amber-50 border-amber-200"
+                    }`}
+                  >
+                    {currentSample.statusLabel}
                   </span>
                 </div>
 
-                {/* Simulated Product Package Graphic */}
-                <div className="relative mx-auto my-auto w-64 h-80 rounded-2xl bg-gradient-to-b from-teal-950 to-slate-900 shadow-xl border-2 border-teal-800/40 p-4 flex flex-col justify-between text-white overflow-hidden">
-                  {/* Subtle packaging design elements */}
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/20 rounded-full blur-xl pointer-events-none" />
+                {/* Product Packaging Preview with Animated Scan Line */}
+                <div className="relative mx-auto my-auto w-full max-w-[300px] sm:max-w-[320px] aspect-[4/5] rounded-2xl bg-[#cfdce7] shadow-xl border border-slate-200/90 overflow-hidden select-none">
+                  <img
+                    key={activeSample}
+                    src={currentSample.image}
+                    alt={currentSample.productName}
+                    className="w-full h-full object-cover"
+                  />
 
-                  {/* Top Branding */}
-                  <div className="relative z-10">
-                    <span className="text-[10px] uppercase font-bold tracking-widest text-amber-300 block">
-                      {currentSample.brand}
-                    </span>
-                    <h4 className="text-sm font-extrabold text-white mt-1 leading-snug">
-                      {currentSample.productName}
-                    </h4>
-                  </div>
-
-                  {/* Centered Graphic Icon */}
-                  <div className="relative z-10 mx-auto my-auto text-center">
-                    <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 mx-auto flex items-center justify-center text-amber-300 shadow-inner">
-                      <Scan className="w-8 h-8" />
-                    </div>
-                  </div>
-
-                  {/* Highlights Overlaid */}
-                  {currentSample.highlights.map((h, i) => (
-                    <div
-                      key={i}
-                      style={{ top: h.top, left: h.left }}
-                      className={`absolute z-20 px-2 py-1 rounded text-[10px] font-mono font-bold shadow-md border ${
-                        h.status === "passed"
-                          ? "bg-emerald-500/95 text-white border-emerald-300 ring-2 ring-emerald-400/30"
-                          : "bg-amber-400 text-slate-950 border-amber-200 ring-2 ring-amber-500/40 animate-pulse"
-                      }`}
-                    >
-                      {h.text}
-                    </div>
-                  ))}
-
-                  {/* Bottom Declaration Bar */}
-                  <div className="relative z-10 pt-2 border-t border-white/20 text-[9px] font-mono text-slate-300 flex justify-between items-end">
-                    <span>Legal Metrology Pack #2026</span>
-                    <span className="text-amber-300 font-bold">100% Inspected</span>
-                  </div>
+                  {/* Animated Laser Scan Line */}
+                  <motion.div
+                    initial={{ top: "8%" }}
+                    animate={{ top: ["8%", "90%", "8%"] }}
+                    transition={{
+                      duration: 3.6,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                    }}
+                    className="absolute inset-x-0 z-20 pointer-events-none"
+                  >
+                    {/* Subtle glow wash trailing behind scan line */}
+                    <div className="h-6 -mt-6 bg-gradient-to-t from-blue-500/20 via-sky-400/10 to-transparent" />
+                    {/* Crisp luminous scan beam */}
+                    <div className="h-[2.5px] w-full bg-gradient-to-r from-blue-500/40 via-blue-500 to-blue-500/40 shadow-[0_0_16px_3px_rgba(59,130,246,0.85)]" />
+                    <div className="h-6 bg-gradient-to-b from-blue-500/20 via-sky-400/10 to-transparent" />
+                  </motion.div>
                 </div>
 
                 <p className="text-[11px] text-center text-slate-400 mt-4">
