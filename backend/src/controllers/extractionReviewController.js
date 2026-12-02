@@ -224,10 +224,11 @@ export const updateExtractedFields = async (req, res, next) => {
                 });
             }
 
-            // Validate editReason: accept only a string or omit it, maximum 500 characters
+            // Validate editReason: accept null, omit it, or a string up to 500 characters
             if (
                 Object.prototype.hasOwnProperty.call(item, "editReason") &&
-                item.editReason !== undefined
+                item.editReason !== undefined &&
+                item.editReason !== null
             ) {
                 if (typeof item.editReason !== "string") {
                     return res.status(400).json({

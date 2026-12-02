@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Check,
   Info,
+  FileText,
 } from "lucide-react";
 import Card, { CardHeader } from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
@@ -102,6 +103,7 @@ export const AssessmentDetail = () => {
   // File Upload State
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [filePreviews, setFilePreviews] = useState([]);
+  const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
@@ -186,15 +188,19 @@ export const AssessmentDetail = () => {
     };
   }, [loadAssessment, loadExtraction, loadComplianceResults]);
 
-  // Handle file selection
-  const handleFileSelect = (e) => {
-    const files = Array.from(e.target.files || []);
+  // Shared validation & queuing for file input and drag-and-drop
+  const processIncomingFiles = (fileList) => {
+    const files = Array.from(fileList || []);
     if (!files.length) return;
 
     const remainingSlots = MAX_IMAGES_LIMIT - (images.length + selectedFiles.length);
     if (remainingSlots <= 0) {
       toast.error(`Maximum of ${MAX_IMAGES_LIMIT} images allowed per assessment.`);
       return;
+    }
+
+    if (files.length > remainingSlots) {
+      toast.error(`Only ${remainingSlots} image slot${remainingSlots === 1 ? "" : "s"} remaining. Extra files were skipped.`);
     }
 
     const validFiles = [];
@@ -217,10 +223,54 @@ export const AssessmentDetail = () => {
       });
     }
 
-    setSelectedFiles((prev) => [...prev, ...validFiles]);
-    setFilePreviews((prev) => [...prev, ...newPreviews]);
+    if (validFiles.length > 0) {
+      setSelectedFiles((prev) => [...prev, ...validFiles]);
+      setFilePreviews((prev) => [...prev, ...newPreviews]);
+    }
+  };
 
+  // Handle file selection via browse input
+  const handleFileSelect = (e) => {
+    processIncomingFiles(e.target.files);
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  // Handle drag-and-drop events
+  const handleDragEnter = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = "copy";
+    }
+    if (!isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    if (isUploading) return;
+    const droppedFiles = e.dataTransfer?.files;
+    if (droppedFiles && droppedFiles.length > 0) {
+      processIncomingFiles(droppedFiles);
+    }
   };
 
   const handleRemovePendingFile = (index) => {
@@ -332,11 +382,12 @@ export const AssessmentDetail = () => {
         finalValue = null;
       }
 
+      const trimmedReason = editReason.trim();
       const res = await extractionReviewService.updateExtractedFields(id, [
         {
           fieldName: editingField.fieldName,
           value: finalValue,
-          editReason: editReason.trim() ? editReason.trim() : null,
+          editReason: trimmedReason,
         },
       ]);
 
@@ -512,6 +563,16 @@ export const AssessmentDetail = () => {
               Run Compliance Check
             </Button>
           )}
+
+          {["extraction_review", "ready_for_validation", "validation_completed", "manual_review"].includes(status) && (
+            <Button
+              variant="outline"
+              icon={FileText}
+              onClick={() => navigate(`/assessments/${assessment._id}/report`)}
+            >
+              View Report
+            </Button>
+          )}
         </div>
       </div>
 
@@ -627,14 +688,36 @@ export const AssessmentDetail = () => {
             />
 
             <div
+              role="button"
+              tabIndex={0}
               onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-300 hover:border-teal-500 hover:bg-teal-50/20 rounded-2xl p-8 text-center cursor-pointer transition-all duration-150 group"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              onDragEnter={handleDragEnter}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all duration-150 group ${
+                isDragging
+                  ? "border-teal-600 bg-teal-50/60 ring-4 ring-teal-500/10"
+                  : "border-slate-300 hover:border-teal-500 hover:bg-teal-50/20"
+              }`}
             >
-              <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 group-hover:scale-110 flex items-center justify-center mx-auto mb-3 transition-transform">
+              <div
+                className={`w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto mb-3 transition-transform ${
+                  isDragging ? "scale-110 bg-teal-100" : "group-hover:scale-110"
+                }`}
+              >
                 <Upload className="w-6 h-6" />
               </div>
               <p className="text-sm font-semibold text-slate-800">
-                Click to browse or drag and drop label images
+                {isDragging
+                  ? "Drop label images here to add to upload queue"
+                  : "Click to browse or drag and drop label images"}
               </p>
               <p className="text-xs text-slate-500 mt-1">
                 Supports JPG, PNG, WEBP up to 10MB each (Maximum {MAX_IMAGES_LIMIT - images.length} more)
@@ -946,17 +1029,29 @@ export const AssessmentDetail = () => {
             title="Legal Metrology Compliance Evaluation"
             subtitle="Verification results based on the Legal Metrology (Packaged Commodities) Rules, 2011"
             action={
-              isReadyForValidation && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={ShieldCheck}
-                  onClick={handleRunComplianceCheck}
-                  isLoading={isRunningCompliance}
-                >
-                  Run Compliance Check
-                </Button>
-              )
+              <div className="flex items-center gap-2">
+                {complianceResults.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    icon={FileText}
+                    onClick={() => navigate(`/assessments/${assessment._id}/report`)}
+                  >
+                    View Official Report
+                  </Button>
+                )}
+                {isReadyForValidation && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={ShieldCheck}
+                    onClick={handleRunComplianceCheck}
+                    isLoading={isRunningCompliance}
+                  >
+                    Run Compliance Check
+                  </Button>
+                )}
+              </div>
             }
           />
 
