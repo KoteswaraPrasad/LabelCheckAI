@@ -7,6 +7,7 @@ import {
     startExtraction,
     refreshExtractionStatus
 } from "../services/extractionService.js";
+import { MlServiceError } from "../services/mlService.js";
 
 const getAccessibleAssessment = async (assessmentId, user) => {
     if (!mongoose.isValidObjectId(assessmentId)) {
@@ -88,7 +89,20 @@ export const analyzeAssessment = async (req, res, next) => {
             data: extraction
         });
     } catch (error) {
-        next(error);
+        if (error instanceof MlServiceError) {
+            return res.status(error.statusCode || 502).json({
+                success: false,
+                message: error.message,
+                code: error.code,
+                ...(error.details ? { details: error.details } : {})
+            });
+        }
+
+        console.error("Assessment analysis error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to analyze assessment images at this time."
+        });
     }
 };
 
@@ -136,6 +150,10 @@ export const getExtraction = async (req, res, next) => {
             data: extraction
         });
     } catch (error) {
-        next(error);
+        console.error("Get extraction error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve extraction status."
+        });
     }
 };

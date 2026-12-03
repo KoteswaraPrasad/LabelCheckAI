@@ -6,7 +6,8 @@ import {
     getAllAssessments,
     getAssessmentById,
     updateAssessment,
-    deleteAssessment
+    deleteAssessment,
+    getDashboardSummary
 } from "../controllers/assessmentController.js";
 
 import { protect } from "../middlewares/authMiddleware.js";
@@ -15,6 +16,8 @@ import { createAssessmentValidator, updateAssessmentValidator } from "../validat
 const router = express.Router();
 
 router.use(protect);
+
+router.get("/dashboard-summary", getDashboardSummary);
 
 router.route("/")
     .post(createAssessmentValidator, createAssessment)

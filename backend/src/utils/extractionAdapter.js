@@ -77,6 +77,27 @@ export const adaptExtractedFieldsToDictionary = (extraction) => {
         };
     }
 
+    // Non-overwriting canonical field aliases so LegalRule fieldToCheck keys match
+    // both canonical declarations and ML/OCR field variants.
+    const aliasGroups = [
+        ["manufacturerDetails", ["manufacturer", "manufacturerName", "manufacturerAddress", "packerDetails", "importerDetails"]],
+        ["manufactureDate", ["mfgDate", "dateOfManufacture", "packingDate"]],
+        ["consumerCare", ["customerCareInfo", "consumerCareDetails", "customerCare"]],
+        ["expiryDate", ["expDate", "bestBefore"]],
+        ["batchNumber", ["batchNo", "lotNumber"]]
+    ];
+
+    for (const [canonicalKey, aliases] of aliasGroups) {
+        if (!dictionary[canonicalKey]) {
+            const matchedAlias = aliases.find(
+                (alias) => dictionary[alias] && dictionary[alias].value !== null && dictionary[alias].value !== undefined && String(dictionary[alias].value).trim() !== ""
+            );
+            if (matchedAlias) {
+                dictionary[canonicalKey] = dictionary[matchedAlias];
+            }
+        }
+    }
+
     return dictionary;
 };
 

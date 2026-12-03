@@ -523,6 +523,15 @@ export const AssessmentReport = () => {
                 </span>
               </div>
 
+              <div className="sm:col-span-3 pt-3 border-t border-slate-200/70">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Regulatory Jurisdiction
+                </span>
+                <span className="text-xs font-medium text-slate-800 mt-1 block">
+                  {reportMetadata.jurisdiction || "India — Legal Metrology (Packaged Commodities) Rules, 2011"}
+                </span>
+              </div>
+
               {assessment.notes && (
                 <div className="sm:col-span-3 pt-3 border-t border-slate-200/70">
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">

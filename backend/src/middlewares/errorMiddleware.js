@@ -1,7 +1,7 @@
 import ApiError from "../utils/ApiError.js";
 
 export const errorHandler = (err, req, res, next) => {
-    console.error("Error:", err);
+    console.error("Error:", err.message || err);
 
     let statusCode = err.statusCode || 500;
     let message = err.message || "Internal server error";
@@ -12,6 +12,12 @@ export const errorHandler = (err, req, res, next) => {
         statusCode = err.statusCode;
         message = err.message;
         errors = err.errors;
+    }
+
+    // CORS origin denial
+    else if (err.message === "CORS origin not allowed") {
+        statusCode = 403;
+        message = "Cross-origin request blocked.";
     }
 
     // Mongoose ValidationError

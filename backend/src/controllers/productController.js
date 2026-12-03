@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import Product from "../models/Product.js";
+import Assessment from "../models/Assessment.js";
 
 export const createProduct = async (req, res) => {
     try {
@@ -210,6 +211,14 @@ export const deleteProduct = async (req, res) => {
             return res.status(403).json({
                 success: false,
                 message: "You cannot delete this product."
+            });
+        }
+
+        const hasAssessments = await Assessment.exists({ product: product._id });
+        if (hasAssessments) {
+            return res.status(409).json({
+                success: false,
+                message: "Cannot delete a product that has existing assessments."
             });
         }
 

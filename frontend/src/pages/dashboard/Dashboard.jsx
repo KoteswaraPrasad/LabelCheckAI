@@ -19,6 +19,8 @@ import {
   Eye,
   User,
   Plus,
+  Clock,
+  XCircle,
 } from "lucide-react";
 import Card, { CardHeader } from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
@@ -38,6 +40,13 @@ const STATUS_CONFIGS = [
   { key: "failed", label: "Failed", color: "bg-rose-500", badgeVariant: "failed" },
 ];
 
+const COMPLIANCE_CONFIGS = [
+  { key: "compliant", label: "Compliant", color: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50/70 border-emerald-200/80" },
+  { key: "non_compliant", label: "Non-Compliant", color: "bg-rose-500", text: "text-rose-700", bg: "bg-rose-50/70 border-rose-200/80" },
+  { key: "requires_review", label: "Manual Review", color: "bg-amber-500", text: "text-amber-700", bg: "bg-amber-50/70 border-amber-200/80" },
+  { key: "pending", label: "Not Evaluated Yet", color: "bg-slate-300", text: "text-slate-600", bg: "bg-slate-50 border-slate-200/80" },
+];
+
 export const Dashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -52,8 +61,14 @@ export const Dashboard = () => {
       totalProducts: 0,
       totalRules: null,
       completedAssessments: 0,
+      pendingAssessments: 0,
+      processingAssessments: 0,
+      failedAssessments: 0,
       inProgressAssessments: 0,
       pendingActionAssessments: 0,
+      compliantAssessments: 0,
+      nonCompliantAssessments: 0,
+      manualReviewAssessments: 0,
     },
     statusDistribution: {
       draft: 0,
@@ -65,6 +80,12 @@ export const Dashboard = () => {
       manual_review: 0,
       failed: 0,
     },
+    complianceDistribution: {
+      compliant: 0,
+      non_compliant: 0,
+      requires_review: 0,
+      pending: 0,
+    },
     actionableItems: {
       extractionReview: 0,
       readyForValidation: 0,
@@ -72,6 +93,7 @@ export const Dashboard = () => {
       failedProcessing: 0,
     },
     recentAssessments: [],
+    recentActivity: [],
   });
 
   useEffect(() => {
@@ -132,8 +154,20 @@ export const Dashboard = () => {
     });
   };
 
-  const { overview, statusDistribution, actionableItems, recentAssessments } = dashboardData;
+  const {
+    overview,
+    statusDistribution,
+    complianceDistribution,
+    actionableItems,
+    recentAssessments,
+    recentActivity,
+  } = dashboardData;
   const totalAssessments = overview.totalAssessments || 0;
+  const totalEvaluatedCompliance =
+    (complianceDistribution?.compliant || 0) +
+    (complianceDistribution?.non_compliant || 0) +
+    (complianceDistribution?.requires_review || 0) +
+    (complianceDistribution?.pending || 0);
   const totalPendingAction =
     actionableItems.extractionReview +
     actionableItems.readyForValidation +
@@ -567,87 +601,153 @@ export const Dashboard = () => {
         )}
       </Card>
 
-      {/* 4. Assessment Lifecycle Workflow Status Distribution (Visual Breakdown) */}
-      <Card className="border-slate-200/90 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+      {/* 4. Status & Compliance Distribution Panels */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-2 border-slate-200/90 shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 tracking-tight">
+                Assessment Workflow Status Distribution
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Live lifecycle breakdown of assessments across statutory verification stages
+              </p>
+            </div>
+
+            <Link
+              to="/assessments"
+              className="text-xs font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 self-start sm:self-auto"
+            >
+              <span>Browse all</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          {totalAssessments === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">
+              No assessment runs recorded yet. Start by creating your first packaging review.
+            </div>
+          ) : (
+            <div className="pt-4 space-y-4">
+              {/* Visual Multi-Segment Proportional Distribution Bar */}
+              <div className="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden flex shadow-inner">
+                {STATUS_CONFIGS.map((cfg) => {
+                  const count = statusDistribution[cfg.key] || 0;
+                  if (count === 0) return null;
+                  const percentage = ((count / totalAssessments) * 100).toFixed(1);
+                  return (
+                    <div
+                      key={cfg.key}
+                      style={{ width: `${percentage}%` }}
+                      className={`${cfg.color} h-full transition-all duration-300 relative group cursor-pointer`}
+                      title={`${cfg.label}: ${count} (${percentage}%)`}
+                      onClick={() => navigate(`/assessments?status=${cfg.key}`)}
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Interactive Status Distribution Pills Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {STATUS_CONFIGS.map((cfg) => {
+                  const count = statusDistribution[cfg.key] || 0;
+                  const percentage = totalAssessments > 0 ? ((count / totalAssessments) * 100).toFixed(0) : 0;
+                  return (
+                    <button
+                      key={cfg.key}
+                      type="button"
+                      onClick={() => navigate(`/assessments?status=${cfg.key}`)}
+                      className="p-2.5 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 text-left transition-all hover:border-teal-300 group"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${cfg.color} shrink-0`} />
+                        <span className="text-[10px] font-bold text-slate-600 truncate block group-hover:text-teal-800">
+                          {cfg.label}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between">
+                        <span className="text-base font-bold text-slate-900 font-mono">
+                          {count}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          {percentage}%
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {/* Compliance Status Distribution Card */}
+        <Card className="border-slate-200/90 shadow-2xs flex flex-col justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-              Assessment Workflow Status Distribution
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Live lifecycle breakdown of assessments across statutory verification stages
-            </p>
-          </div>
-
-          <Link
-            to="/assessments"
-            className="text-xs font-semibold text-teal-700 hover:text-teal-800 inline-flex items-center gap-1 self-start sm:self-auto"
-          >
-            <span>Browse all assessments</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
-        {totalAssessments === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-400">
-            No assessment runs recorded yet. Start by creating your first packaging review.
-          </div>
-        ) : (
-          <div className="pt-4 space-y-4">
-            {/* Visual Multi-Segment Proportional Distribution Bar */}
-            <div className="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden flex shadow-inner">
-              {STATUS_CONFIGS.map((cfg) => {
-                const count = statusDistribution[cfg.key] || 0;
-                if (count === 0) return null;
-                const percentage = ((count / totalAssessments) * 100).toFixed(1);
-                return (
-                  <div
-                    key={cfg.key}
-                    style={{ width: `${percentage}%` }}
-                    className={`${cfg.color} h-full transition-all duration-300 relative group cursor-pointer`}
-                    title={`${cfg.label}: ${count} (${percentage}%)`}
-                    onClick={() => navigate(`/assessments?status=${cfg.key}`)}
-                  />
-                );
-              })}
+            <div className="border-b border-slate-100 pb-4">
+              <h3 className="text-sm font-bold text-slate-900 tracking-tight">
+                Compliance Status Distribution
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Statutory evaluation outcomes across assessments
+              </p>
             </div>
 
-            {/* Interactive Status Distribution Pills Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 pt-1">
-              {STATUS_CONFIGS.map((cfg) => {
-                const count = statusDistribution[cfg.key] || 0;
-                const percentage = totalAssessments > 0 ? ((count / totalAssessments) * 100).toFixed(0) : 0;
-                return (
-                  <button
-                    key={cfg.key}
-                    type="button"
-                    onClick={() => navigate(`/assessments?status=${cfg.key}`)}
-                    className="p-2.5 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 text-left transition-all hover:border-teal-300 group"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className={`w-2 h-2 rounded-full ${cfg.color} shrink-0`} />
-                      <span className="text-[10px] font-bold text-slate-600 truncate block group-hover:text-teal-800">
-                        {cfg.label}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-baseline justify-between">
-                      <span className="text-base font-bold text-slate-900 font-mono">
-                        {count}
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        {percentage}%
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </Card>
+            {totalAssessments === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                Compliance verdicts appear after rules evaluation.
+              </div>
+            ) : (
+              <div className="pt-4 space-y-3">
+                <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex shadow-inner">
+                  {COMPLIANCE_CONFIGS.map((cfg) => {
+                    const count = complianceDistribution?.[cfg.key] || 0;
+                    if (count === 0 || totalEvaluatedCompliance === 0) return null;
+                    const pct = ((count / totalEvaluatedCompliance) * 100).toFixed(1);
+                    return (
+                      <div
+                        key={cfg.key}
+                        style={{ width: `${pct}%` }}
+                        className={`${cfg.color} h-full transition-all duration-300`}
+                        title={`${cfg.label}: ${count} (${pct}%)`}
+                      />
+                    );
+                  })}
+                </div>
 
-      {/* 5. Recent Assessments Table Section */}
-      <Card className="border-slate-200/90 shadow-2xs">
+                <div className="space-y-2 pt-1">
+                  {COMPLIANCE_CONFIGS.map((cfg) => {
+                    const count = complianceDistribution?.[cfg.key] || 0;
+                    const pct =
+                      totalEvaluatedCompliance > 0
+                        ? ((count / totalEvaluatedCompliance) * 100).toFixed(0)
+                        : 0;
+                    return (
+                      <div
+                        key={cfg.key}
+                        className={`px-3 py-2 rounded-xl border ${cfg.bg} flex items-center justify-between text-xs`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2.5 h-2.5 rounded-full ${cfg.color} shrink-0`} />
+                          <span className={`font-semibold ${cfg.text}`}>{cfg.label}</span>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono">
+                          <span className="font-bold text-slate-900">{count}</span>
+                          <span className="text-[10px] text-slate-500">({pct}%)</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* 5. Recent Assessments & Recent Activity */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <Card className="xl:col-span-2 border-slate-200/90 shadow-2xs">
         <CardHeader
           title="Recent Assessments"
           subtitle="Most recent packaging compliance inspection runs"
@@ -760,6 +860,71 @@ export const Dashboard = () => {
           </div>
         )}
       </Card>
+
+      {/* Recent Activity Timeline */}
+      <Card className="border-slate-200/90 shadow-2xs">
+        <CardHeader
+          title="Recent Activity"
+          subtitle="Latest audit milestones recorded in MongoDB"
+        />
+        {recentActivity.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-400">
+            No recent activity recorded yet.
+          </div>
+        ) : (
+          <div className="space-y-3 pt-1">
+            {recentActivity.map((event, idx) => {
+              const isFailure = event.type === "extraction_failed" || event.status === "non_compliant";
+              const isSuccess = event.status === "compliant" || event.type === "extraction_approved";
+              return (
+                <button
+                  key={`${event.assessmentId}-${event.type}-${idx}`}
+                  type="button"
+                  onClick={() => navigate(`/assessments/${event.assessmentId}`)}
+                  className="w-full text-left p-3 rounded-xl border border-slate-200/70 hover:border-teal-300 hover:bg-slate-50/70 transition-all flex items-start gap-3"
+                >
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                      isFailure
+                        ? "bg-rose-50 text-rose-600"
+                        : isSuccess
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-teal-50 text-teal-700"
+                    }`}
+                  >
+                    {isFailure ? (
+                      <XCircle className="w-4 h-4" />
+                    ) : isSuccess ? (
+                      <CheckCircle2 className="w-4 h-4" />
+                    ) : (
+                      <Clock className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-slate-800 truncate">
+                      {event.title}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-slate-400">
+                      <span className="uppercase font-semibold">
+                        {String(event.status || "").replace(/_/g, " ")}
+                      </span>
+                      <span>
+                        {event.timestamp
+                          ? new Date(event.timestamp).toLocaleString("en-IN", {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })
+                          : "—"}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+      </div>
 
       {/* 6. Quick Action Navigation Panel */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">

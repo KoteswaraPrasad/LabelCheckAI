@@ -106,6 +106,15 @@ const isSupportedPdfImageBuffer = (buf) => {
   return isJpeg || isPng;
 };
 
+const isLoopbackUrl = (targetUrl) => {
+  try {
+    const hostname = new URL(targetUrl).hostname.toLowerCase();
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Concurrently downloads remote packaging image buffers for PDF embedding
  */
@@ -119,6 +128,7 @@ const fetchEmbeddedImages = async (images = []) => {
         responseType: "arraybuffer",
         timeout: 10000,
         maxContentLength: 8 * 1024 * 1024,
+        ...(isLoopbackUrl(targetUrl) ? { proxy: false } : {}),
       });
 
       const buffer = Buffer.from(response.data);
@@ -195,15 +205,13 @@ export const buildReportData = async (assessmentId, user) => {
   const complianceRate =
     applicableRules > 0
       ? Math.round((statistics.passed / applicableRules) * 100)
-      : statistics.total > 0
-      ? 100
       : 0;
 
   let overallStatus = "pending";
   if (complianceResults.length > 0) {
     if (statistics.needsAttention > 0) {
       overallStatus = "non_compliant";
-    } else if (statistics.manualReview > 0) {
+    } else if (statistics.manualReview > 0 || applicableRules === 0) {
       overallStatus = "requires_review";
     } else {
       overallStatus = "compliant";
@@ -280,6 +288,7 @@ export const buildReportData = async (assessmentId, user) => {
       reportReference: `LCA-RPT-${assessment._id.toString().slice(-8).toUpperCase()}`,
       assessmentId: assessment._id,
       generatedAt: new Date().toISOString(),
+      jurisdiction: "India — Legal Metrology (Packaged Commodities) Rules, 2011",
       reportType,
       isFinalReport,
       overallStatus,
@@ -588,9 +597,9 @@ export const generatePdfStream = async (reportData, outputStream) => {
   drawSectionHeading(1, "Product & Assessment Overview");
 
   const notesHeight = assessment.notes
-    ? doc.heightOfString(assessment.notes, { width: PAGE_WIDTH - 28 }) + 22
+    ? doc.heightOfString(assessment.notes, { width: PAGE_WIDTH - 28 }) + 24
     : 0;
-  const metaBoxHeight = 82 + notesHeight;
+  const metaBoxHeight = 114 + notesHeight;
   ensureSpace(metaBoxHeight + 10);
 
   doc.roundedRect(PAGE_LEFT, y, PAGE_WIDTH, metaBoxHeight, 5).fillAndStroke(colors.slate50, colors.slate200);
@@ -622,11 +631,21 @@ export const generatePdfStream = async (reportData, outputStream) => {
     : "—";
   doc.text(`${assessment.createdBy?.name || "System"} (${createdStr})`, col3, y + 56, { width: 140 });
 
+  doc.font("Helvetica-Bold").fontSize(7).fillColor(colors.slate500);
+  doc.text("REGULATORY JURISDICTION", col1, y + 78);
+  doc.font("Helvetica").fontSize(8).fillColor(colors.slate700);
+  doc.text(
+    reportMetadata.jurisdiction || "India — Legal Metrology (Packaged Commodities) Rules, 2011",
+    col1,
+    y + 89,
+    { width: PAGE_WIDTH - 28 }
+  );
+
   if (assessment.notes) {
     doc.font("Helvetica-Bold").fontSize(7).fillColor(colors.slate500);
-    doc.text("ASSESSMENT NOTES", col1, y + 76);
+    doc.text("ASSESSMENT NOTES", col1, y + 108);
     doc.font("Helvetica").fontSize(8).fillColor(colors.slate700);
-    doc.text(assessment.notes, col1, y + 87, { width: PAGE_WIDTH - 28 });
+    doc.text(assessment.notes, col1, y + 119, { width: PAGE_WIDTH - 28 });
   }
 
   y += metaBoxHeight + 16;

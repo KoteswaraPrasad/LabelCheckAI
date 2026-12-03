@@ -3,11 +3,13 @@ import mongoose from "mongoose";
 import ExtractionResult from "../models/ExtractionResult.js";
 import PackageImage from "../models/PackageImage.js";
 
+import { getMlConfig } from "../config/mlConfig.js";
 import {
     submitToMlService,
     checkMlJobStatus,
     getMockExtractionResult,
-    isMockMode
+    isMockMode,
+    MlServiceError
 } from "./mlService.js";
 
 const normalizeExtractedFields = (fields, images) => {
@@ -83,12 +85,23 @@ const saveCompletedExtraction = async (
 };
 
 export const startExtraction = async (assessment) => {
+    const mlConfig = getMlConfig();
     const images = await PackageImage.find({
         assessment: assessment._id
-    });
+    }).sort({ createdAt: 1, _id: 1 });
 
     if (!images.length) {
-        throw new Error("No uploaded images found for this assessment.");
+        throw new MlServiceError("No uploaded images found for this assessment.", {
+            statusCode: 400,
+            code: "NO_IMAGES"
+        });
+    }
+
+    if (images.length > mlConfig.maxImages) {
+        throw new MlServiceError(
+            `An assessment can submit at most ${mlConfig.maxImages} images for analysis.`,
+            { statusCode: 400, code: "TOO_MANY_IMAGES" }
+        );
     }
 
     let extraction = await ExtractionResult.findOne({
@@ -96,8 +109,15 @@ export const startExtraction = async (assessment) => {
     });
 
     if (extraction?.processingStatus === "processing") {
-        throw new Error("An extraction is already processing.");
+        throw new MlServiceError("An extraction is already processing.", {
+            statusCode: 409,
+            code: "EXTRACTION_IN_PROGRESS"
+        });
     }
+
+    const hasPreviousCompletedExtraction =
+        extraction?.processingStatus === "completed" &&
+        Boolean(extraction?.extractedAt);
 
     if (!extraction) {
         extraction = new ExtractionResult({
@@ -105,31 +125,39 @@ export const startExtraction = async (assessment) => {
         });
     }
 
-    extraction.processingStatus = "pending";
-    extraction.errorMessage = null;
-    extraction.extractedFields = [];
-    extraction.warnings = [];
-    extraction.extractedAt = null;
-    extraction.mlRequestId = null;
-
-    await extraction.save();
-
-    assessment.assessmentStatus = "queued";
-    await assessment.save();
-
-    const imageUrls = images.map(image => image.imageUrl);
-
-    if (isMockMode()) {
+    if (!hasPreviousCompletedExtraction) {
         extraction.processingStatus = "processing";
+        extraction.errorMessage = null;
+        extraction.extractedFields = [];
+        extraction.warnings = [];
+        extraction.extractedAt = null;
+        extraction.mlRequestId = null;
+
         await extraction.save();
 
         assessment.assessmentStatus = "processing";
         await assessment.save();
+    }
 
+    const imageUrls = images.map(image => image.imageUrl);
+
+    if (isMockMode()) {
         const mockResult = await getMockExtractionResult(imageUrls);
 
         if (!mockResult.success) {
-            throw new Error(mockResult.error);
+            if (!hasPreviousCompletedExtraction) {
+                extraction.processingStatus = "failed";
+                extraction.errorMessage = mockResult.error || "Mock extraction failed.";
+                await extraction.save();
+
+                assessment.assessmentStatus = "failed";
+                await assessment.save();
+            }
+
+            throw new MlServiceError(mockResult.error || "Mock extraction failed.", {
+                statusCode: 500,
+                code: "MOCK_EXTRACTION_FAILED"
+            });
         }
 
         await saveCompletedExtraction(
@@ -145,29 +173,43 @@ export const startExtraction = async (assessment) => {
     }
 
     const submission = await submitToMlService(
-        extraction,
-        imageUrls
+        assessment,
+        images
     );
 
-    if (!submission.success || !submission.data.mlRequestId) {
-        extraction.processingStatus = "failed";
-        extraction.errorMessage =
-            submission.error || "ML service did not return a request ID.";
+    if (!submission.success || !submission.data) {
+        const errorMessage = submission.error || "ML image analysis failed.";
 
-        await extraction.save();
+        if (!hasPreviousCompletedExtraction) {
+            extraction.processingStatus = "failed";
+            extraction.errorMessage = errorMessage;
+            if (Array.isArray(submission.warnings) && submission.warnings.length > 0) {
+                extraction.warnings = submission.warnings;
+            }
+            if (submission.rawFailureData) {
+                extraction.rawResponse = submission.rawFailureData;
+            }
 
-        assessment.assessmentStatus = "failed";
-        await assessment.save();
+            await extraction.save();
 
-        throw new Error(extraction.errorMessage);
+            assessment.assessmentStatus = "failed";
+            await assessment.save();
+        }
+
+        throw new MlServiceError(errorMessage, {
+            statusCode: submission.statusCode || 502,
+            code: submission.code || "ML_SERVICE_ERROR",
+            details: submission.details || null
+        });
     }
 
-    extraction.mlRequestId = submission.data.mlRequestId;
-    extraction.processingStatus = "processing";
+    await saveCompletedExtraction(
+        extraction,
+        submission.data,
+        images
+    );
 
-    await extraction.save();
-
-    assessment.assessmentStatus = "processing";
+    assessment.assessmentStatus = "extraction_review";
     await assessment.save();
 
     return extraction;

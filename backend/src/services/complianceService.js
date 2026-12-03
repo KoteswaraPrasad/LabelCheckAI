@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import LegalRule from "../models/LegalRule.js";
 import ComplianceResult from "../models/ComplianceResult.js";
 import Assessment from "../models/Assessment.js";
+import ApiError from "../utils/ApiError.js";
 import { adaptExtractedFieldsToDictionary } from "../utils/extractionAdapter.js";
 
 /**
@@ -43,6 +44,13 @@ export const evaluateCompliance = async (extraction, product = null) => {
     isActive: true,
     applicableCategories: categoryFilter,
   }).sort({ severity: 1, ruleCode: 1 });
+
+  if (rules.length === 0) {
+    throw new ApiError(
+      400,
+      "No active statutory Legal Metrology rules apply to this product category. Seed or activate rules before running compliance evaluation."
+    );
+  }
 
   // Adapt extractedFields array into a standardized lookup dictionary
   const fields = adaptExtractedFieldsToDictionary(extraction);
@@ -372,10 +380,13 @@ export const evaluateCompliance = async (extraction, product = null) => {
     skipped: savedResults.filter((r) => r.status === "skipped").length,
   };
 
+  const applicableRules =
+    statistics.passed + statistics.needsAttention + statistics.manualReview;
+
   let overallStatus;
   if (statistics.needsAttention > 0) {
     overallStatus = "non_compliant";
-  } else if (statistics.manualReview > 0) {
+  } else if (statistics.manualReview > 0 || applicableRules === 0) {
     overallStatus = "requires_review";
   } else {
     overallStatus = "compliant";

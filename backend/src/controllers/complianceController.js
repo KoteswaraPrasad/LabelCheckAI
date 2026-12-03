@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import Assessment from "../models/Assessment.js";
 import ExtractionResult from "../models/ExtractionResult.js";
 import ComplianceResult from "../models/ComplianceResult.js";
-import { evaluateCompliance } from "../services/complianceService.js";
+import { evaluateAssessmentCompliance } from "../services/complianceProvider.js";
 
 /**
  * Validates assessment ID, checks existence, and enforces ownership rules.
@@ -100,8 +100,8 @@ export const runComplianceCheck = async (req, res, next) => {
             });
         }
 
-        // Run evaluation using complianceService
-        const { results, overallStatus, statistics } = await evaluateCompliance(
+        // Run evaluation using compliance provider boundary
+        const { results, overallStatus, statistics } = await evaluateAssessmentCompliance(
             extraction,
             assessment.product
         );
@@ -174,11 +174,14 @@ export const getComplianceResults = async (req, res, next) => {
             skipped: results.filter((r) => r.status === "skipped").length
         };
 
+        const applicableRules =
+            statistics.passed + statistics.needsAttention + statistics.manualReview;
+
         let overallStatus = "pending";
         if (results.length > 0) {
             if (statistics.needsAttention > 0) {
                 overallStatus = "non_compliant";
-            } else if (statistics.manualReview > 0) {
+            } else if (statistics.manualReview > 0 || applicableRules === 0) {
                 overallStatus = "requires_review";
             } else {
                 overallStatus = "compliant";

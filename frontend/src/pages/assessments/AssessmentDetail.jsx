@@ -345,6 +345,7 @@ export const AssessmentDetail = () => {
       }
     } catch (err) {
       toast.error(err.message || "Failed to run image analysis");
+      await Promise.all([loadAssessment(), loadExtraction()]);
     } finally {
       setIsAnalyzing(false);
     }
