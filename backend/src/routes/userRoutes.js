@@ -7,7 +7,8 @@ import {
     changePassword,
     getAllUsers,
     getUserById,
-    updateUserByAdmin
+    updateUserByAdmin,
+    deleteUserByAdmin
 } from "../controllers/userController.js";
 
 import { protect } from "../middlewares/authMiddleware.js";
@@ -25,5 +26,6 @@ router.patch("/change-password", changePasswordValidator, changePassword);
 router.get("/", authorizeRoles("admin"), getAllUsers);
 router.get("/:id", authorizeRoles("admin"), getUserById);
 router.patch("/:id", authorizeRoles("admin"), updateUserByAdminValidator, updateUserByAdmin);
+router.delete("/:id", authorizeRoles("admin"), deleteUserByAdmin);
 
 export default router;

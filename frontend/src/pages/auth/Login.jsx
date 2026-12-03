@@ -3,7 +3,8 @@ import { Link, useNavigate, useLocation } from "react-router-dom";
 import useAuth from "../../context/useAuth";
 import ClassicNavbar from "../../components/ClassicNavbar";
 import GlassNavbar from "../../components/GlassNavbar";
-import { ShieldCheck, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
+import GoogleAuthButton from "../../components/GoogleAuthButton";
+import { ShieldCheck, Mail, Lock, Eye, EyeOff, ArrowRight, ArrowLeft } from "lucide-react";
 import Button from "../../components/ui/Button";
 import Input from "../../components/ui/Input";
 import toast from "react-hot-toast";
@@ -56,9 +57,19 @@ export const Login = () => {
     <div className="min-h-screen bg-[#F4F7F5] text-[#0F1F1A] flex flex-col">
       {isAuthenticated ? <GlassNavbar /> : <ClassicNavbar />}
       <div
-        className={`flex-1 flex flex-col justify-center py-12 sm:px-6 lg:px-8 ${isAuthenticated ? "lc-auth-main" : ""
-          }`}
+        className={`w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 ${
+          isAuthenticated ? "pt-28" : "pt-6"
+        }`}
       >
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-[#E3EAE6] text-xs font-semibold text-[#0F1F1A] hover:text-[#047857] hover:border-[#047857]/40 shadow-2xs transition-all"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back</span>
+        </Link>
+      </div>
+      <div className="flex-1 flex flex-col justify-center py-8 sm:px-6 lg:px-8">
         <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#047857] text-white shadow-lg shadow-emerald-950/15 mb-4">
             <ShieldCheck className="w-6 h-6" />
@@ -129,6 +140,23 @@ export const Login = () => {
                 </Button>
               </div>
             </form>
+
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                <div className="w-full border-t border-[#E3EAE6]" />
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span className="px-3 bg-white text-[#3F524A] font-medium">
+                  Or continue with
+                </span>
+              </div>
+            </div>
+
+            <GoogleAuthButton
+              disabled={isLoading}
+              onSuccess={() => navigate(from, { replace: true })}
+              onError={(msg) => setError(msg)}
+            />
 
             <div className="mt-6 pt-6 border-t border-[#E3EAE6] text-center">
               <p className="text-xs text-[#3F524A]">

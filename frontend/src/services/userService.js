@@ -15,7 +15,26 @@ export const userService = {
     const response = await api.patch("/users/change-password", passwordData);
     return response.data;
   },
+
+  async getAllUsers(params = {}) {
+    const response = await api.get("/users", { params });
+    return response.data;
+  },
+
+  async getUserById(id) {
+    const response = await api.get(`/users/${id}`);
+    return response.data;
+  },
+
+  async updateUserByAdmin(id, data) {
+    const response = await api.patch(`/users/${id}`, data);
+    return response.data;
+  },
+
+  async deleteUser(id) {
+    const response = await api.delete(`/users/${id}`);
+    return response.data;
+  },
 };
 
 export default userService;
-

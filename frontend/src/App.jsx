@@ -16,6 +16,7 @@ import AssessmentList from "./pages/assessments/AssessmentList";
 import AssessmentDetail from "./pages/assessments/AssessmentDetail";
 import AssessmentReport from "./pages/reports/AssessmentReport";
 import RuleList from "./pages/rules/RuleList";
+import UserList from "./pages/users/UserList";
 import Profile from "./pages/profile/Profile";
 import NotFound from "./pages/NotFound";
 
@@ -78,6 +79,14 @@ function App() {
               element={
                 <AdminRoute>
                   <RuleList />
+                </AdminRoute>
+              }
+            />
+            <Route
+              path="/users"
+              element={
+                <AdminRoute>
+                  <UserList />
                 </AdminRoute>
               }
             />

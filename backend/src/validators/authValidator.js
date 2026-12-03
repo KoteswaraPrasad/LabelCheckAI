@@ -26,3 +26,11 @@ export const loginValidator = [
         .withMessage("Password is required"),
     validate,
 ];
+
+export const googleAuthValidator = [
+    body("credential")
+        .trim()
+        .notEmpty()
+        .withMessage("Google credential token is required"),
+    validate,
+];

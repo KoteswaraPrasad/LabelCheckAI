@@ -34,7 +34,10 @@ export const GlassNavbar = () => {
     { label: "Products", to: "/products" },
     { label: "Assessments", to: "/assessments" },
     ...(user?.role === "admin"
-      ? [{ label: "Legal Rules", to: "/rules" }]
+      ? [
+          { label: "Legal Rules", to: "/rules" },
+          { label: "Users", to: "/users" },
+        ]
       : []),
   ];
 

@@ -72,6 +72,17 @@ export const AuthProvider = ({ children }) => {
     return data;
   }, []);
 
+  const googleLogin = useCallback(async (credential) => {
+    const data = await authService.googleAuth(credential);
+    if (data.success && data.token) {
+      localStorage.setItem("labelcheck_token", data.token);
+      localStorage.setItem("labelcheck_user", JSON.stringify(data.user));
+      setToken(data.token);
+      setUser(data.user);
+    }
+    return data;
+  }, []);
+
   const logout = useCallback(() => {
     localStorage.removeItem("labelcheck_token");
     localStorage.removeItem("labelcheck_user");
@@ -99,6 +110,7 @@ export const AuthProvider = ({ children }) => {
     isAuthenticated: Boolean(token && user),
     login,
     register,
+    googleLogin,
     logout,
     updateUser,
   };
