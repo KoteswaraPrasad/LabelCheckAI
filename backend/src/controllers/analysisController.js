@@ -68,7 +68,7 @@ export const analyzeAssessment = async (req, res, next) => {
         }
 
         if (
-            !["draft", "uploaded", "failed"].includes(
+            !["draft", "uploaded", "failed", "extraction_review"].includes(
                 assessment.assessmentStatus
             )
         ) {

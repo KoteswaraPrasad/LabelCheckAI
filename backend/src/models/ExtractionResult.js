@@ -1,14 +1,17 @@
 import mongoose from "mongoose";
 
-const extractedFieldSchema = new mongoose.Schema(
+const fieldCandidateSchema = new mongoose.Schema(
     {
-        fieldName: {
-            type: String,
-            required: true,
-            trim: true
-        },
         value: {
             type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
+        normalizedValue: {
+            type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
+        originalText: {
+            type: String,
             default: null
         },
         confidence: {
@@ -17,13 +20,110 @@ const extractedFieldSchema = new mongoose.Schema(
             max: 1,
             default: null
         },
+        sourceOcrConfidence: {
+            type: Number,
+            default: null
+        },
+        sourceImage: {
+            type: String,
+            default: null
+        },
+        sourceImageId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "PackageImage",
+            default: null
+        },
+        sourceEngine: {
+            type: String,
+            default: null
+        },
+        needsReview: {
+            type: Boolean,
+            default: false
+        }
+    },
+    { _id: false }
+);
+
+const extractedFieldSchema = new mongoose.Schema(
+    {
+        fieldName: {
+            type: String,
+            required: true,
+            trim: true
+        },
+        originalFieldName: {
+            type: String,
+            trim: true,
+            default: null
+        },
+        value: {
+            type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
+        normalizedValue: {
+            type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
+        originalText: {
+            type: String,
+            default: null
+        },
+        confidence: {
+            type: Number,
+            min: 0,
+            max: 1,
+            default: null
+        },
+        sourceOcrConfidence: {
+            type: Number,
+            default: null
+        },
         sourceImage: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "PackageImage",
             default: null
         },
+        sourceImageName: {
+            type: String,
+            default: null
+        },
+        sourceEngine: {
+            type: String,
+            default: null
+        },
+        validationStatus: {
+            type: String,
+            default: null
+        },
+        validationMessage: {
+            type: String,
+            default: null
+        },
+        needsReview: {
+            type: Boolean,
+            default: false
+        },
+        isConflicting: {
+            type: Boolean,
+            default: false
+        },
+        candidates: {
+            type: [fieldCandidateSchema],
+            default: []
+        },
         originalValue: {
             type: mongoose.Schema.Types.Mixed,
+            default: null
+        },
+        originalConfidence: {
+            type: Number,
+            min: 0,
+            max: 1,
+            default: null
+        },
+        originalSourceOcrConfidence: {
+            type: Number,
             default: null
         },
         isCorrected: {

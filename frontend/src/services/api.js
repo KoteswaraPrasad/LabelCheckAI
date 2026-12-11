@@ -50,6 +50,8 @@ api.interceptors.response.use(
       message = error.response.data.message;
     } else if (error.response?.data?.errors?.length) {
       message = error.response.data.errors.map((e) => e.msg || e.message).join(", ");
+    } else if (error.code === "ECONNABORTED") {
+      message = "Request timed out while waiting for the server. Please check assessment status and try again.";
     } else if (error.message) {
       message = error.message;
     }

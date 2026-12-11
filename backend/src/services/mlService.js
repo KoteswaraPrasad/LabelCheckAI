@@ -1,6 +1,7 @@
 import path from "path";
 import axios from "axios";
 import { getMlConfig } from "../config/mlConfig.js";
+import { resolveCanonicalExtractionFieldName } from "../utils/extractionAdapter.js";
 
 const FORMAT_TO_MIME = {
     jpg: "image/jpeg",
@@ -44,10 +45,35 @@ export class MlServiceError extends Error {
 const toCamelCaseKey = (key) =>
     String(key || "").replace(SNAKE_CASE_REGEX, (_, ch) => ch.toUpperCase());
 
+const isPrivateOrLoopbackHost = (hostname) => {
+    if (
+        hostname === "localhost" ||
+        hostname === "127.0.0.1" ||
+        hostname === "::1" ||
+        hostname === "[::1]" ||
+        hostname.endsWith(".local")
+    ) {
+        return true;
+    }
+
+    const ipv4Match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+    if (!ipv4Match) return false;
+
+    const first = Number(ipv4Match[1]);
+    const second = Number(ipv4Match[2]);
+    return (
+        first === 10 ||
+        first === 127 ||
+        (first === 172 && second >= 16 && second <= 31) ||
+        (first === 192 && second === 168) ||
+        (first === 169 && second === 254)
+    );
+};
+
 const shouldDisableProxy = (targetUrl) => {
     try {
         const hostname = new URL(targetUrl).hostname.toLowerCase();
-        return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+        return isPrivateOrLoopbackHost(hostname);
     } catch {
         return false;
     }
@@ -391,7 +417,10 @@ const selectAcceptedImages = (downloadedImages, analyzeData) => {
             if (!isAnalyzeEntryAccepted(entry)) return;
 
             let matched = null;
-            const explicitIndex = entry?.index ?? entry?.image_index;
+            const explicitIndex =
+                entry?.index ??
+                entry?.image_index ??
+                (Number.isInteger(entry?.image_number) ? entry.image_number - 1 : undefined);
 
             if (Number.isInteger(explicitIndex) && downloadedImages[explicitIndex] && !usedIndices.has(explicitIndex)) {
                 matched = downloadedImages[explicitIndex];
@@ -453,81 +482,692 @@ const selectAcceptedImages = (downloadedImages, analyzeData) => {
     return [];
 };
 
-const matchSourceImageId = (detail, downloadedImages) => {
-    if (!isPlainObject(detail)) return null;
+const findSourceImageDoc = (candidateNameOrIndex, downloadedImages) => {
+    if (!Array.isArray(downloadedImages) || downloadedImages.length === 0) return null;
 
-    const candidateIndex = detail.image_index ?? detail.index;
-    if (Number.isInteger(candidateIndex) && downloadedImages[candidateIndex]) {
-        return downloadedImages[candidateIndex].imageId;
+    if (Number.isInteger(candidateNameOrIndex) && downloadedImages[candidateNameOrIndex]) {
+        return downloadedImages[candidateNameOrIndex];
     }
 
-    const candidateName =
-        detail.source_image ||
-        detail.sourceImage ||
-        detail.filename ||
-        detail.original_filename ||
-        detail.image;
-
-    if (typeof candidateName === "string" && candidateName.trim()) {
-        const lower = candidateName.trim().toLowerCase();
-        const found = downloadedImages.find((img) => img.filename.toLowerCase() === lower);
-        if (found) return found.imageId;
+    if (typeof candidateNameOrIndex === "string" && candidateNameOrIndex.trim()) {
+        const lower = candidateNameOrIndex.trim().toLowerCase();
+        return (
+            downloadedImages.find((img) => img.filename.toLowerCase() === lower) ||
+            null
+        );
     }
 
     return null;
 };
 
-const mapStructuredFields = (extractData, downloadedImages) => {
-    const structured = isPlainObject(extractData.structured_fields)
+const extractImageRefName = (detail) => {
+    if (!isPlainObject(detail)) return null;
+    const raw =
+        detail.source_image ||
+        detail.sourceImage ||
+        detail.filename ||
+        detail.original_filename ||
+        detail.image;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+};
+
+const matchSourceImageId = (detail, downloadedImages) => {
+    if (!isPlainObject(detail)) return null;
+
+    const candidateIndex =
+        detail.image_index ??
+        detail.index ??
+        (Number.isInteger(detail.image_number) ? detail.image_number - 1 : undefined);
+    const byIndex = findSourceImageDoc(candidateIndex, downloadedImages);
+    if (byIndex) return byIndex.imageId;
+
+    const byName = findSourceImageDoc(extractImageRefName(detail), downloadedImages);
+    return byName ? byName.imageId : null;
+};
+
+const hasMeaningfulValue = (val) => {
+    if (val === null || val === undefined) return false;
+    if (typeof val === "string") return val.trim() !== "";
+    if (typeof val === "number") return Number.isFinite(val);
+    if (typeof val === "boolean") return true;
+    if (Array.isArray(val)) return val.some(hasMeaningfulValue);
+    if (isPlainObject(val)) {
+        if (Object.hasOwn(val, "value")) return hasMeaningfulValue(val.value);
+        return Object.values(val).some(hasMeaningfulValue);
+    }
+    return false;
+};
+
+const normalizeUnitConfidence = (val) => {
+    if (typeof val !== "number" || !Number.isFinite(val) || val < 0) return null;
+    if (val <= 1) return val;
+    if (val <= 100) return Number((val / 100).toFixed(6));
+    return null;
+};
+
+const normalizeOcrScore = (val) => {
+    if (typeof val !== "number" || !Number.isFinite(val) || val < 0 || val > 100) return null;
+    return val;
+};
+
+const normalizeValueForField = (canonicalField, rawVal) => {
+    if (rawVal === null || rawVal === undefined) return null;
+
+    if (typeof rawVal === "string") {
+        const cleaned = rawVal.replace(/\u00a0/g, " ").trim();
+        if (!cleaned) return null;
+
+        if (canonicalField === "customerCareEmail") {
+            return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned) ? cleaned : null;
+        }
+
+        if (
+            canonicalField === "netQuantity" ||
+            canonicalField === "grossQuantity" ||
+            canonicalField === "mrp" ||
+            canonicalField === "customerCarePhone" ||
+            canonicalField === "consumerContact"
+        ) {
+            return cleaned.replace(/\s+/g, " ");
+        }
+
+        return cleaned;
+    }
+
+    if (Array.isArray(rawVal)) {
+        const items = rawVal
+            .map((item) => (typeof item === "string" ? item.replace(/\u00a0/g, " ").trim() : item))
+            .filter(hasMeaningfulValue);
+        return items.length > 0 ? items : null;
+    }
+
+    if (isPlainObject(rawVal) && Object.hasOwn(rawVal, "value")) {
+        const { value: innerValue, confidence: _ignoredConf, ...rest } = rawVal;
+        const normalizedInner = normalizeValueForField(canonicalField, innerValue);
+        const remainingKeys = Object.keys(rest).filter((k) => hasMeaningfulValue(rest[k]));
+        if (normalizedInner === null && remainingKeys.length === 0) {
+            return null;
+        }
+        return remainingKeys.length > 0 ? { value: normalizedInner, ...rest } : normalizedInner;
+    }
+
+    if (isPlainObject(rawVal)) {
+        return hasMeaningfulValue(rawVal) ? rawVal : null;
+    }
+
+    return rawVal;
+};
+
+const serializeComparableValue = (val) => {
+    if (!hasMeaningfulValue(val)) return "";
+    if (typeof val === "string") {
+        return val.trim().replace(/\s+/g, " ").toLowerCase();
+    }
+    if (isPlainObject(val)) {
+        return JSON.stringify(val);
+    }
+    return String(val).trim().toLowerCase();
+};
+
+const isNoisyCandidateOrValue = (canonicalField, value, originalText = "") => {
+    if (!hasMeaningfulValue(value)) return true;
+
+    if (canonicalField === "manufacturer" || canonicalField === "manufacturerAddress") {
+        const text = typeof value === "string" ? value.trim() : "";
+        if (!text || text.length < 3) return true;
+
+        const lower = text.toLowerCase();
+        const origLower = String(originalText || "").toLowerCase();
+
+        // Do not promote marketer addresses into manufacturer/manufacturerAddress
+        const hasMarketerPrefix =
+            /\bmarketed\s+by\b/i.test(text) || /\bmarketed\s+by\b/i.test(origLower);
+        const hasManufacturerPrefix =
+            /\b(manufactured|mfg\.?|packed)\s+by\b/i.test(text);
+        if (hasMarketerPrefix && !hasManufacturerPrefix) {
+            return true;
+        }
+
+        // Reject nutrition-table OCR fragments mistakenly captured as manufacturer/address
+        if (
+            /\b(kcal|saturated\s*fat|mono\s*u\b|mono\s*unsaturated|poly\s*unsaturated|trans\s*fat|cholesterol|sodium|carbohydrates|total\s*sugar|added\s*sugar|per\s*100\s*g|%\s*rda)\b/i.test(
+                lower
+            )
+        ) {
+            return true;
+        }
+
+        // Reject tiny license-fragment noise without an actual postal address
+        if (/^(lic\.?\s*no\.?|fssai)\b/i.test(lower) && text.length < 25) {
+            return true;
+        }
+    }
+
+    return false;
+};
+
+const normalizeCandidateEntry = (rawCand, canonicalField, downloadedImages, fallbackDetail = null) => {
+    if (rawCand === null || rawCand === undefined) return null;
+
+    if (typeof rawCand === "string" || typeof rawCand === "number") {
+        const val = normalizeValueForField(canonicalField, String(rawCand));
+        if (!hasMeaningfulValue(val)) return null;
+        const srcName = extractImageRefName(fallbackDetail);
+        return {
+            value: val,
+            normalizedValue: val,
+            originalText: null,
+            confidence: null,
+            sourceOcrConfidence: null,
+            sourceImage: srcName,
+            sourceImageId: findSourceImageDoc(srcName, downloadedImages)?.imageId || null,
+            sourceEngine: null,
+            needsReview: Boolean(fallbackDetail?.needs_review ?? fallbackDetail?.needsReview)
+        };
+    }
+
+    if (!isPlainObject(rawCand)) return null;
+
+    const rawVal = rawCand.value ?? rawCand.normalized_value ?? rawCand.normalizedValue ?? null;
+    const value = normalizeValueForField(canonicalField, rawVal);
+    const normalizedValue =
+        normalizeValueForField(
+            canonicalField,
+            rawCand.normalized_value ?? rawCand.normalizedValue
+        ) ?? value;
+    const originalText =
+        typeof (rawCand.original_text ?? rawCand.originalText) === "string" &&
+        (rawCand.original_text ?? rawCand.originalText).trim()
+            ? (rawCand.original_text ?? rawCand.originalText).trim()
+            : null;
+
+    if (!hasMeaningfulValue(value) && !originalText) return null;
+
+    const srcName = extractImageRefName(rawCand) || extractImageRefName(fallbackDetail);
+    const sourceImageId =
+        matchSourceImageId(rawCand, downloadedImages) ||
+        findSourceImageDoc(srcName, downloadedImages)?.imageId ||
+        null;
+
+    return {
+        value,
+        normalizedValue,
+        originalText,
+        confidence: normalizeUnitConfidence(
+            rawCand.confidence ?? rawCand.field_confidence ?? rawCand.fieldConfidence
+        ),
+        sourceOcrConfidence: normalizeOcrScore(
+            rawCand.source_ocr_confidence ??
+                rawCand.sourceOcrConfidence ??
+                rawCand.ocr_confidence ??
+                rawCand.ocrConfidence
+        ),
+        sourceImage: srcName,
+        sourceImageId,
+        sourceEngine:
+            typeof (rawCand.source_engine ?? rawCand.sourceEngine) === "string"
+                ? (rawCand.source_engine ?? rawCand.sourceEngine).trim()
+                : null,
+        needsReview: Boolean(rawCand.needs_review ?? rawCand.needsReview)
+    };
+};
+
+const deduplicateCandidates = (candidates) => {
+    const seen = new Map();
+    for (const cand of candidates) {
+        if (!cand) continue;
+        const valKey = serializeComparableValue(cand.normalizedValue ?? cand.value);
+        const origKey = String(cand.originalText || "").trim().toLowerCase();
+        const imgKey = String(cand.sourceImage || "").trim().toLowerCase();
+        const key = `${valKey || origKey}|${imgKey}`;
+
+        const existing = seen.get(key);
+        if (!existing) {
+            seen.set(key, cand);
+        } else {
+            // Merge any missing metadata into existing candidate without duplicating
+            if (!existing.originalText && cand.originalText) existing.originalText = cand.originalText;
+            if (existing.confidence === null && cand.confidence !== null) existing.confidence = cand.confidence;
+            if (existing.sourceOcrConfidence === null && cand.sourceOcrConfidence !== null) {
+                existing.sourceOcrConfidence = cand.sourceOcrConfidence;
+            }
+            if (!existing.sourceImageId && cand.sourceImageId) existing.sourceImageId = cand.sourceImageId;
+            if (!existing.sourceEngine && cand.sourceEngine) existing.sourceEngine = cand.sourceEngine;
+            existing.needsReview = existing.needsReview || cand.needsReview;
+        }
+    }
+    return Array.from(seen.values());
+};
+
+const buildNormalizedExtractionPayload = (extractData, downloadedImages) => {
+    const structured = isPlainObject(extractData?.structured_fields)
         ? extractData.structured_fields
         : {};
-    const fieldDetails = isPlainObject(extractData.field_details)
+    const fieldDetails = isPlainObject(extractData?.field_details)
         ? extractData.field_details
         : {};
+    const validationResults = isPlainObject(extractData?.validation_results)
+        ? extractData.validation_results
+        : {};
+    const extractionFields = Array.isArray(extractData?.extraction?.fields)
+        ? extractData.extraction.fields
+        : [];
+    const additionalEntries = [
+        ...(Array.isArray(extractData?.additional_fields) ? extractData.additional_fields : []),
+        ...(Array.isArray(extractData?.extraction?.additionalFields)
+            ? extractData.extraction.additionalFields
+            : [])
+    ];
 
-    const normalizedMap = new Map();
+    const conflictingRawSet = new Set();
+    for (const name of Array.isArray(extractData?.conflicting_fields)
+        ? extractData.conflicting_fields
+        : []) {
+        const canonical = resolveCanonicalExtractionFieldName(name);
+        if (canonical) conflictingRawSet.add(canonical);
+    }
 
-    for (const [rawKey, rawVal] of Object.entries(structured)) {
-        const fieldName = rawKey.includes("_") ? toCamelCaseKey(rawKey) : rawKey;
-        const detail = fieldDetails[rawKey] || fieldDetails[fieldName] || null;
+    const reviewRawSet = new Set();
+    for (const name of Array.isArray(extractData?.review_fields) ? extractData.review_fields : []) {
+        const canonical = resolveCanonicalExtractionFieldName(name);
+        if (canonical) reviewRawSet.add(canonical);
+    }
 
-        let value = rawVal;
-        let confidence = null;
+    const buckets = new Map();
+    const ensureBucket = (canonicalField, originalFieldName = null) => {
+        if (!buckets.has(canonicalField)) {
+            buckets.set(canonicalField, {
+                fieldName: canonicalField,
+                originalFieldName: originalFieldName ? String(originalFieldName).trim() : null,
+                primaryEntries: [],
+                secondaryEntries: [],
+                candidates: [],
+                confidence: null,
+                sourceOcrConfidence: null,
+                sourceImageId: null,
+                sourceImageName: null,
+                sourceEngine: null,
+                originalText: null,
+                normalizedValue: null,
+                validationStatus: null,
+                validationMessage: null,
+                needsReview: reviewRawSet.has(canonicalField),
+                isConflicting: conflictingRawSet.has(canonicalField)
+            });
+        } else if (originalFieldName && !buckets.get(canonicalField).originalFieldName) {
+            buckets.get(canonicalField).originalFieldName = String(originalFieldName).trim();
+        }
+        return buckets.get(canonicalField);
+    };
 
-        if (isPlainObject(rawVal) && Object.hasOwn(rawVal, "value")) {
-            const { value: innerValue, confidence: explicitConfidence, ...rest } = rawVal;
-            value = Object.keys(rest).length > 0 ? { value: innerValue, ...rest } : innerValue;
-            if (typeof explicitConfidence === "number" && Number.isFinite(explicitConfidence)) {
-                confidence = explicitConfidence;
+    const mergeMetaFromEntry = (bucket, entry, allowUnitConfidence = false) => {
+        if (!isPlainObject(entry)) return;
+
+        if (entry.conflict === true || entry.conflicting === true) {
+            bucket.isConflicting = true;
+        }
+        if (entry.needs_review === true || entry.needsReview === true) {
+            bucket.needsReview = true;
+        }
+
+        if (allowUnitConfidence && bucket.confidence === null) {
+            const conf = normalizeUnitConfidence(
+                entry.confidence ?? entry.field_confidence ?? entry.fieldConfidence
+            );
+            if (conf !== null) bucket.confidence = conf;
+        }
+
+        if (bucket.sourceOcrConfidence === null) {
+            const ocrScore = normalizeOcrScore(
+                entry.source_ocr_confidence ??
+                    entry.sourceOcrConfidence ??
+                    entry.ocr_confidence ??
+                    entry.ocrConfidence
+            );
+            if (ocrScore !== null) {
+                bucket.sourceOcrConfidence = ocrScore;
+            } else if (typeof entry.confidence === "number" && entry.confidence > 1 && entry.confidence <= 100) {
+                bucket.sourceOcrConfidence = entry.confidence;
             }
         }
 
-        // Preserve confidence only when explicitly calibrated for the individual field.
-        if (
-            confidence === null &&
-            isPlainObject(detail) &&
-            typeof detail.confidence === "number" &&
-            Number.isFinite(detail.confidence)
-        ) {
-            confidence = detail.confidence;
+        if (!bucket.sourceImageId) {
+            const imgId = matchSourceImageId(entry, downloadedImages);
+            if (imgId) bucket.sourceImageId = imgId;
+        }
+        if (!bucket.sourceImageName) {
+            const imgName = extractImageRefName(entry);
+            if (imgName) bucket.sourceImageName = imgName;
+        }
+        if (!bucket.sourceEngine) {
+            const eng = entry.source_engine ?? entry.sourceEngine;
+            if (typeof eng === "string" && eng.trim()) bucket.sourceEngine = eng.trim();
+        }
+        if (!bucket.originalText) {
+            const orig = entry.original_text ?? entry.originalText;
+            if (typeof orig === "string" && orig.trim()) bucket.originalText = orig.trim();
+        }
+        if (!hasMeaningfulValue(bucket.normalizedValue)) {
+            const norm = normalizeValueForField(
+                bucket.fieldName,
+                entry.normalized_value ?? entry.normalizedValue
+            );
+            if (hasMeaningfulValue(norm)) bucket.normalizedValue = norm;
         }
 
-        const sourceImageId = matchSourceImageId(detail, downloadedImages);
+        const vStatus = entry.validation_status ?? entry.validationStatus ?? entry.status;
+        if (!bucket.validationStatus && typeof vStatus === "string" && vStatus.trim()) {
+            bucket.validationStatus = vStatus.trim();
+        }
+        const vMsg = entry.validation_message ?? entry.validationMessage ?? entry.message;
+        if (!bucket.validationMessage && typeof vMsg === "string" && vMsg.trim()) {
+            bucket.validationMessage = vMsg.trim();
+        }
 
-        if (!normalizedMap.has(fieldName) || (!rawKey.includes("_") && value !== null)) {
-            normalizedMap.set(fieldName, {
-                fieldName,
-                value: value ?? null,
-                confidence,
-                sourceImageId
+        if (Array.isArray(entry.candidates)) {
+            for (const rawCand of entry.candidates) {
+                const normCand = normalizeCandidateEntry(
+                    rawCand,
+                    bucket.fieldName,
+                    downloadedImages,
+                    entry
+                );
+                if (normCand) bucket.candidates.push(normCand);
+            }
+        }
+    };
+
+    // 1. Primary structured_fields
+    for (const [rawKey, rawVal] of Object.entries(structured)) {
+        const canonicalField = resolveCanonicalExtractionFieldName(rawKey);
+        if (!canonicalField) continue;
+
+        const bucket = ensureBucket(canonicalField, rawKey);
+        if (isPlainObject(rawVal)) {
+            if (Object.hasOwn(rawVal, "confidence")) {
+                const explicitConf = normalizeUnitConfidence(rawVal.confidence);
+                if (explicitConf !== null && bucket.confidence === null) {
+                    bucket.confidence = explicitConf;
+                }
+                if (
+                    bucket.sourceOcrConfidence === null &&
+                    typeof rawVal.confidence === "number" &&
+                    rawVal.confidence > 1 &&
+                    rawVal.confidence <= 100
+                ) {
+                    bucket.sourceOcrConfidence = rawVal.confidence;
+                }
+            }
+            const rawOcr = normalizeOcrScore(
+                rawVal.source_ocr_confidence ??
+                    rawVal.sourceOcrConfidence ??
+                    rawVal.ocr_confidence ??
+                    rawVal.ocrConfidence
+            );
+            if (rawOcr !== null && bucket.sourceOcrConfidence === null) {
+                bucket.sourceOcrConfidence = rawOcr;
+            }
+        }
+
+        const normalizedVal = normalizeValueForField(canonicalField, rawVal);
+        if (hasMeaningfulValue(normalizedVal)) {
+            bucket.primaryEntries.push({ rawKey, value: normalizedVal });
+        }
+    }
+
+    // 2. field_details & validation_results metadata
+    for (const [rawKey, detail] of Object.entries(fieldDetails)) {
+        const canonicalField = resolveCanonicalExtractionFieldName(rawKey);
+        if (!canonicalField) continue;
+        const bucket = ensureBucket(canonicalField, rawKey);
+        mergeMetaFromEntry(bucket, detail, true);
+
+        const valFromDetail = normalizeValueForField(canonicalField, detail?.value);
+        if (hasMeaningfulValue(valFromDetail)) {
+            bucket.secondaryEntries.push({
+                value: valFromDetail,
+                originalText: detail?.original_text ?? detail?.originalText ?? null,
+                ocrConfidence: detail?.source_ocr_confidence ?? detail?.ocr_confidence ?? null,
+                sourceImage: extractImageRefName(detail),
+                sourceEngine: detail?.source_engine ?? detail?.sourceEngine ?? null
             });
         }
     }
 
-    return Array.from(normalizedMap.values());
+    for (const [rawKey, vResult] of Object.entries(validationResults)) {
+        const canonicalField = resolveCanonicalExtractionFieldName(rawKey);
+        if (!canonicalField || !buckets.has(canonicalField) || !isPlainObject(vResult)) continue;
+        const bucket = buckets.get(canonicalField);
+        if (typeof vResult.status === "string" && vResult.status.trim()) {
+            bucket.validationStatus = vResult.status.trim();
+        }
+        if (typeof vResult.message === "string" && vResult.message.trim()) {
+            bucket.validationMessage = vResult.message.trim();
+        }
+    }
+
+    // 3. extraction.fields canonical summary entries (dynamic)
+    for (const entry of extractionFields) {
+        if (!isPlainObject(entry) || !entry.fieldName) continue;
+        const canonicalField = resolveCanonicalExtractionFieldName(entry.fieldName);
+        if (!canonicalField) continue;
+
+        const bucket = ensureBucket(canonicalField, entry.fieldName);
+        mergeMetaFromEntry(bucket, entry, true);
+
+        const val = normalizeValueForField(canonicalField, entry.value);
+        if (hasMeaningfulValue(val)) {
+            bucket.secondaryEntries.push({
+                value: val,
+                originalText: entry.originalText ?? null,
+                ocrConfidence: entry.sourceOcrConfidence ?? entry.ocrConfidence ?? null,
+                sourceImage: extractImageRefName(entry),
+                sourceEngine: entry.sourceEngine ?? null
+            });
+        }
+    }
+
+    // 4. additional_fields and extraction.additionalFields (dynamic: all non-empty / conflicting fields)
+    for (const entry of additionalEntries) {
+        if (!isPlainObject(entry) || !entry.fieldName) continue;
+        const canonicalField = resolveCanonicalExtractionFieldName(entry.fieldName);
+        if (!canonicalField) continue;
+
+        const bucket = ensureBucket(canonicalField, entry.fieldName);
+        mergeMetaFromEntry(bucket, entry, false);
+
+        const val = normalizeValueForField(canonicalField, entry.value);
+        if (hasMeaningfulValue(val)) {
+            bucket.secondaryEntries.push({
+                value: val,
+                originalText: entry.originalText ?? entry.original_text ?? null,
+                ocrConfidence: entry.ocrConfidence ?? entry.sourceOcrConfidence ?? null,
+                sourceImage: extractImageRefName(entry),
+                sourceEngine: entry.sourceEngine ?? entry.source_engine ?? null
+            });
+        }
+    }
+
+    // 5. Per-image field_confidences fallback (strictly field-specific; never global average_confidence)
+    for (const imgEntry of Array.isArray(extractData?.images) ? extractData.images : []) {
+        if (!isPlainObject(imgEntry) || !isPlainObject(imgEntry.field_confidences)) continue;
+        const imgName = extractImageRefName(imgEntry);
+        for (const [rawKey, rawConf] of Object.entries(imgEntry.field_confidences)) {
+            const canonicalField = resolveCanonicalExtractionFieldName(rawKey);
+            if (!canonicalField || !buckets.has(canonicalField)) continue;
+            const bucket = buckets.get(canonicalField);
+            const score = normalizeOcrScore(rawConf);
+            if (score === null) continue;
+            const matchesBucketSource =
+                !bucket.sourceImageName ||
+                !imgName ||
+                bucket.sourceImageName.toLowerCase() === imgName.toLowerCase();
+            if (bucket.sourceOcrConfidence === null && matchesBucketSource) {
+                bucket.sourceOcrConfidence = score;
+                if (!bucket.sourceImageName && imgName) {
+                    bucket.sourceImageName = imgName;
+                    const doc = findSourceImageDoc(imgName, downloadedImages);
+                    if (doc) bucket.sourceImageId = doc.imageId;
+                }
+            }
+        }
+    }
+
+    // Resolve each bucket safely without fabricating confidence or resolving conflicts
+    const extractedFields = [];
+    const enrichedFieldDetails = { ...fieldDetails };
+    const enrichedConflictingFields = new Set(
+        Array.isArray(extractData?.conflicting_fields) ? extractData.conflicting_fields : []
+    );
+
+    for (const bucket of buckets.values()) {
+        bucket.candidates = deduplicateCandidates(bucket.candidates);
+
+        // Distinct non-empty candidate values check
+        const distinctCandidateValues = new Set(
+            bucket.candidates
+                .map((c) => serializeComparableValue(c.normalizedValue ?? c.value))
+                .filter(Boolean)
+        );
+        if (distinctCandidateValues.size > 1) {
+            bucket.isConflicting = true;
+            bucket.needsReview = true;
+        }
+
+        // Distinct non-empty primary values across aliases
+        const cleanPrimaryEntries = bucket.primaryEntries.filter(
+            (e) => !isNoisyCandidateOrValue(bucket.fieldName, e.value, bucket.originalText)
+        );
+        const distinctPrimaryValues = new Set(
+            cleanPrimaryEntries.map((e) => serializeComparableValue(e.value)).filter(Boolean)
+        );
+
+        let finalValue = null;
+
+        if (distinctPrimaryValues.size > 1) {
+            // Contradictory structured alias values -> preserve conflict as candidates for review
+            bucket.isConflicting = true;
+            bucket.needsReview = true;
+            for (const entry of cleanPrimaryEntries) {
+                bucket.candidates.push({
+                    value: entry.value,
+                    normalizedValue: entry.value,
+                    originalText: null,
+                    confidence: null,
+                    sourceOcrConfidence: null,
+                    sourceImage: bucket.sourceImageName,
+                    sourceImageId: bucket.sourceImageId,
+                    sourceEngine: bucket.sourceEngine,
+                    needsReview: true
+                });
+            }
+            bucket.candidates = deduplicateCandidates(bucket.candidates);
+        } else if (distinctPrimaryValues.size === 1) {
+            finalValue = cleanPrimaryEntries[0].value;
+        } else {
+            // No valid primary structured_fields value: inspect secondary entries ONLY if no conflict exists
+            const cleanSecondary = bucket.secondaryEntries.filter(
+                (e) => !isNoisyCandidateOrValue(bucket.fieldName, e.value, e.originalText)
+            );
+            const distinctSecondaryValues = new Set(
+                cleanSecondary.map((e) => serializeComparableValue(e.value)).filter(Boolean)
+            );
+
+            if (distinctSecondaryValues.size > 1) {
+                bucket.isConflicting = true;
+                bucket.needsReview = true;
+                for (const entry of cleanSecondary) {
+                    const normCand = normalizeCandidateEntry(entry, bucket.fieldName, downloadedImages);
+                    if (normCand) bucket.candidates.push(normCand);
+                }
+                bucket.candidates = deduplicateCandidates(bucket.candidates);
+            } else if (!bucket.isConflicting && distinctSecondaryValues.size === 1) {
+                finalValue = cleanSecondary[0].value;
+                if (!bucket.sourceImageId && cleanSecondary[0].sourceImage) {
+                    const doc = findSourceImageDoc(cleanSecondary[0].sourceImage, downloadedImages);
+                    if (doc) bucket.sourceImageId = doc.imageId;
+                }
+                if (!bucket.sourceImageName && cleanSecondary[0].sourceImage) {
+                    bucket.sourceImageName = cleanSecondary[0].sourceImage;
+                }
+            }
+        }
+
+        if (bucket.isConflicting) {
+            bucket.needsReview = true;
+            if (!conflictingRawSet.has(bucket.fieldName)) {
+                enrichedConflictingFields.add(bucket.fieldName);
+            }
+        }
+
+        if (finalValue === null && bucket.candidates.length > 0 && !bucket.validationStatus) {
+            bucket.validationStatus = "requiresReview";
+        }
+
+        // Unresolved conflicting fields must not assign a single candidate's confidence as field confidence
+        if (bucket.isConflicting && finalValue === null) {
+            bucket.confidence = null;
+            bucket.sourceOcrConfidence = null;
+        }
+
+        // Exclude pure empty/missing fields with no conflict and no candidates
+        const shouldIncludeBucket =
+            hasMeaningfulValue(finalValue) ||
+            bucket.isConflicting ||
+            bucket.candidates.length > 0;
+
+        if (!shouldIncludeBucket) {
+            continue;
+        }
+
+        const existingDetail = isPlainObject(enrichedFieldDetails[bucket.fieldName])
+            ? enrichedFieldDetails[bucket.fieldName]
+            : {};
+        if (bucket.candidates.length > 0 || bucket.isConflicting || finalValue !== null) {
+            enrichedFieldDetails[bucket.fieldName] = {
+                ...existingDetail,
+                ...(finalValue !== null ? { value: finalValue } : {}),
+                ...(bucket.sourceImageName ? { source_image: bucket.sourceImageName } : {}),
+                ...(bucket.candidates.length > 0 ? { candidates: bucket.candidates } : {}),
+                conflict: bucket.isConflicting,
+                needs_review: bucket.needsReview
+            };
+        }
+
+        extractedFields.push({
+            fieldName: bucket.fieldName,
+            originalFieldName: bucket.originalFieldName,
+            value: finalValue,
+            normalizedValue: hasMeaningfulValue(bucket.normalizedValue)
+                ? bucket.normalizedValue
+                : finalValue,
+            originalText: bucket.originalText,
+            confidence: bucket.confidence,
+            sourceOcrConfidence: bucket.sourceOcrConfidence,
+            sourceImageId: bucket.sourceImageId,
+            sourceImageName: bucket.sourceImageName,
+            sourceEngine: bucket.sourceEngine,
+            validationStatus: bucket.validationStatus,
+            validationMessage: bucket.validationMessage,
+            needsReview: bucket.needsReview,
+            isConflicting: bucket.isConflicting,
+            candidates: bucket.candidates
+        });
+    }
+
+    return {
+        extractedFields,
+        enrichedFieldDetails,
+        enrichedConflictingFields: Array.from(enrichedConflictingFields)
+    };
 };
 
-const buildExtractionWarnings = (analyzeData, extractData) => {
+export const mapStructuredFields = (extractData, downloadedImages) =>
+    buildNormalizedExtractionPayload(extractData, downloadedImages).extractedFields;
+
+export { buildNormalizedExtractionPayload };
+
+const buildExtractionWarnings = (analyzeData, extractData, conflictingFieldsOverride = null) => {
     const warnings = [];
 
     const analyzeImages = Array.isArray(analyzeData?.images) ? analyzeData.images : [];
@@ -546,8 +1186,13 @@ const buildExtractionWarnings = (analyzeData, extractData) => {
         warnings.push(`Missing fields reported: ${extractData.missing_fields.join(", ")}`);
     }
 
-    if (Array.isArray(extractData?.conflicting_fields) && extractData.conflicting_fields.length > 0) {
-        warnings.push(`Conflicting values detected for: ${extractData.conflicting_fields.join(", ")}`);
+    const conflictsList = Array.isArray(conflictingFieldsOverride)
+        ? conflictingFieldsOverride
+        : Array.isArray(extractData?.conflicting_fields)
+        ? extractData.conflicting_fields
+        : [];
+    if (conflictsList.length > 0) {
+        warnings.push(`Conflicting values detected for: ${conflictsList.join(", ")}`);
     }
 
     if (Array.isArray(extractData?.invalid_fields) && extractData.invalid_fields.length > 0) {
@@ -726,8 +1371,12 @@ export const processAssessmentWithFlask = async (assessment, images, config = ge
     }
 
     const modelVersion = extractData.method ? `flask-${extractData.method}` : "flask-ocr";
-    const extractedFields = mapStructuredFields(extractData, acceptedImages);
-    const warnings = buildExtractionWarnings(analyzeData, extractData);
+    const {
+        extractedFields,
+        enrichedFieldDetails,
+        enrichedConflictingFields
+    } = buildNormalizedExtractionPayload(extractData, acceptedImages);
+    const warnings = buildExtractionWarnings(analyzeData, extractData, enrichedConflictingFields);
 
     return {
         modelVersion,
@@ -745,14 +1394,14 @@ export const processAssessmentWithFlask = async (assessment, images, config = ge
         lines: Array.isArray(extractData.lines) ? extractData.lines : [],
         perImageResults: Array.isArray(extractData.images) ? extractData.images : [],
         structuredFields: extractData.structured_fields ?? {},
-        fieldDetails: extractData.field_details ?? {},
+        fieldDetails: enrichedFieldDetails,
         missingFields: Array.isArray(extractData.missing_fields) ? extractData.missing_fields : [],
-        conflictingFields: Array.isArray(extractData.conflicting_fields) ? extractData.conflicting_fields : [],
+        conflictingFields: enrichedConflictingFields,
         validationResults: extractData.validation_results ?? {},
         invalidFields: Array.isArray(extractData.invalid_fields) ? extractData.invalid_fields : [],
         reviewFields: Array.isArray(extractData.review_fields) ? extractData.review_fields : [],
         validationSummary: extractData.validation_summary ?? null,
-        manualReviewRequired: Boolean(extractData.manual_review_required),
+        manualReviewRequired: Boolean(extractData.manual_review_required || enrichedConflictingFields.length > 0),
         analyzeResult: {
             totalImages: analyzeData.total_images ?? downloadedImages.length,
             acceptedCount: analyzeData.accepted_count ?? acceptedImages.length,

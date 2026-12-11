@@ -337,6 +337,10 @@ export const evaluateCompliance = async (extraction, product = null) => {
     });
   }
 
+  return persistComplianceEvaluationBatch(assessmentId, evaluationBatch);
+};
+
+export const persistComplianceEvaluationBatch = async (assessmentId, evaluationBatch) => {
   // Safe replacement strategy:
   // Try atomic session transaction first. If unsupported (standalone Mongo),
   // insert the new batch first, then remove the older batch so no data loss can occur.
@@ -351,7 +355,7 @@ export const evaluateCompliance = async (extraction, product = null) => {
     savedResults = await ComplianceResult.insertMany(evaluationBatch, { session });
 
     await session.commitTransaction();
-  } catch (txError) {
+  } catch {
     if (session && session.inTransaction()) {
       await session.abortTransaction();
     }

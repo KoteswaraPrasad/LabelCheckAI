@@ -23,7 +23,24 @@ import {
   Check,
   Info,
   FileText,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  Camera,
 } from "lucide-react";
+import CameraCaptureModal from "../../components/assessments/CameraCaptureModal";
+import {
+  normalizeExtractionDiagnostics,
+  getFieldDiagnosticDetails,
+  buildCorrectedFieldValue,
+  formatFieldLabel,
+  categorizeExtractionField,
+  shouldDisplayExtractedField,
+  formatExtractedDisplayValue,
+  resolveFieldConfidencePercent,
+  resolveOriginalFieldConfidencePercent,
+  getCandidateConfidencePercent,
+} from "../../utils/extractionHelpers";
 import Card, { CardHeader } from "../../components/ui/Card";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
@@ -41,43 +58,16 @@ const FIELD_GROUPS = {
     key: "identification",
     title: "Product Identification",
     description: "Brand identity, product naming, and statutory manufacturer / packer details",
-    fields: [
-      "brand",
-      "productName",
-      "commodityName",
-      "manufacturer",
-      "manufacturerDetails",
-      "manufacturerAddress",
-      "packer",
-      "packerDetails",
-      "importer",
-      "importerDetails",
-    ],
   },
   declarations: {
     key: "declarations",
     title: "Mandatory Package Declarations",
-    description: "Statutory declarations required under the Legal Metrology (Packaged Commodities) Rules, 2011",
-    fields: [
-      "netQuantity",
-      "mrp",
-      "manufactureDate",
-      "mfgDate",
-      "expiryDate",
-      "bestBefore",
-      "countryOfOrigin",
-      "consumerCare",
-      "consumerCareDetails",
-      "batchNumber",
-      "batchNo",
-      "lotNumber",
-    ],
+    description: "Statutory, regulatory, and consumer care declarations extracted from packaging",
   },
-  other: {
-    key: "other",
-    title: "Other Extracted Declarations",
-    description: "Nutritional information, ingredients, certifications, and barcodes",
-    fields: [], // Catch-all bucket
+  additional: {
+    key: "additional",
+    title: "Additional Extracted Fields",
+    description: "Nutritional information, storage instructions, and dynamically discovered attributes",
   },
 };
 
@@ -86,7 +76,7 @@ const LIFECYCLE_STEPS = [
   { key: "processing", label: "AI Extraction", statuses: ["queued", "processing"] },
   { key: "extraction_review", label: "Review & Correct", statuses: ["extraction_review"] },
   { key: "ready_for_validation", label: "Ready for Rules", statuses: ["ready_for_validation"] },
-  { key: "validation_completed", label: "Compliance Verified", statuses: ["validation_completed"] },
+  { key: "validation_completed", label: "Compliance Verified", statuses: ["validation_completed", "manual_review"] },
 ];
 
 export const AssessmentDetail = () => {
@@ -100,12 +90,13 @@ export const AssessmentDetail = () => {
   const [complianceResults, setComplianceResults] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // File Upload State
+  // File Upload & Camera State
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [filePreviews, setFilePreviews] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
 
   // Modal Targets
   const [previewImage, setPreviewImage] = useState(null);
@@ -113,6 +104,7 @@ export const AssessmentDetail = () => {
 
   // AI Extraction State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [showRawOcrText, setShowRawOcrText] = useState(false);
 
   // Field Correction Modal State
   const [editingField, setEditingField] = useState(null);
@@ -281,8 +273,14 @@ export const AssessmentDetail = () => {
     });
   };
 
-  const handleUploadImages = async () => {
-    if (!selectedFiles.length) return;
+  const uploadFilesToAssessment = async (files) => {
+    if (!files?.length) return false;
+
+    const remainingSlots = MAX_IMAGES_LIMIT - images.length;
+    if (files.length > remainingSlots) {
+      toast.error(`Only ${Math.max(0, remainingSlots)} image slot(s) remaining (max ${MAX_IMAGES_LIMIT}).`);
+      return false;
+    }
 
     setIsUploading(true);
     setUploadProgress(0);
@@ -290,28 +288,43 @@ export const AssessmentDetail = () => {
     try {
       const res = await imageService.uploadAssessmentImages(
         id,
-        selectedFiles,
+        files,
         (progressEvent) => {
-          const percentCompleted = Math.round(
-            (progressEvent.loaded * 100) / progressEvent.total
-          );
+          const total = progressEvent.total || 0;
+          const percentCompleted = total > 0
+            ? Math.round((progressEvent.loaded * 100) / total)
+            : 0;
           setUploadProgress(percentCompleted);
         }
       );
 
       if (res.success) {
         toast.success("Images uploaded successfully!");
-        filePreviews.forEach((p) => URL.revokeObjectURL(p.url));
-        setSelectedFiles([]);
-        setFilePreviews([]);
         await loadAssessment();
+        return true;
       }
+      return false;
     } catch (err) {
       toast.error(err.message || "Failed to upload images");
+      return false;
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
     }
+  };
+
+  const handleUploadImages = async () => {
+    if (!selectedFiles.length) return;
+    const ok = await uploadFilesToAssessment(selectedFiles);
+    if (ok) {
+      filePreviews.forEach((p) => URL.revokeObjectURL(p.url));
+      setSelectedFiles([]);
+      setFilePreviews([]);
+    }
+  };
+
+  const handleUploadCameraCaptures = async (capturedFiles) => {
+    return uploadFilesToAssessment(capturedFiles);
   };
 
   const handleDeleteUploadedImage = async (imageId) => {
@@ -351,14 +364,22 @@ export const AssessmentDetail = () => {
     }
   };
 
-  // Open correction modal for a specific field
+  // Open correction modal for a specific field (or reported missing field)
   const handleOpenCorrection = (field) => {
     setEditingField(field);
     setEditReason(field.editReason || "");
 
-    if (typeof field.value === "object" && field.value !== null) {
-      setEditValue(field.value.value !== undefined ? String(field.value.value) : JSON.stringify(field.value));
-      setEditUnit(field.value.unit || "");
+    if (typeof field.value === "object" && field.value !== null && !Array.isArray(field.value)) {
+      if (Object.hasOwn(field.value, "value")) {
+        setEditValue(field.value.value !== undefined && field.value.value !== null ? String(field.value.value) : "");
+        setEditUnit(field.value.unit || "");
+      } else {
+        setEditValue(JSON.stringify(field.value, null, 2));
+        setEditUnit("");
+      }
+    } else if (Array.isArray(field.value)) {
+      setEditValue(JSON.stringify(field.value));
+      setEditUnit("");
     } else {
       setEditValue(field.value !== null && field.value !== undefined ? String(field.value) : "");
       setEditUnit("");
@@ -369,20 +390,14 @@ export const AssessmentDetail = () => {
   const handleSaveCorrection = async () => {
     if (!editingField) return;
 
+    const finalValue = buildCorrectedFieldValue(editingField.value, editValue, editUnit);
+    if (editingField.isMissingEntry && (finalValue === null || finalValue === "")) {
+      toast.error("Please enter a value for the missing field.");
+      return;
+    }
+
     setIsSavingCorrection(true);
     try {
-      let finalValue = editValue;
-
-      // Handle structured unit object if unit was present or specified
-      if (editUnit.trim() !== "") {
-        finalValue = {
-          value: editValue.trim(),
-          unit: editUnit.trim(),
-        };
-      } else if (editValue.trim() === "") {
-        finalValue = null;
-      }
-
       const trimmedReason = editReason.trim();
       const res = await extractionReviewService.updateExtractedFields(id, [
         {
@@ -443,27 +458,36 @@ export const AssessmentDetail = () => {
     }
   };
 
-  // Bucket extracted fields into readable categories
+  const diagnostics = useMemo(
+    () => normalizeExtractionDiagnostics(extraction),
+    [extraction]
+  );
+
+  // Bucket extracted fields dynamically by category without hiding newly discovered ML fields
   const groupedFields = useMemo(() => {
     if (!extraction?.extractedFields) {
-      return { identification: [], declarations: [], other: [] };
+      return { identification: [], declarations: [], additional: [] };
     }
 
-    const groups = { identification: [], declarations: [], other: [] };
+    const groups = { identification: [], declarations: [], additional: [] };
 
     for (const field of extraction.extractedFields) {
-      const name = field.fieldName;
-      if (FIELD_GROUPS.identification.fields.includes(name)) {
-        groups.identification.push(field);
-      } else if (FIELD_GROUPS.declarations.fields.includes(name)) {
-        groups.declarations.push(field);
+      if (!shouldDisplayExtractedField(field)) continue;
+      const category = categorizeExtractionField(field, diagnostics);
+      if (groups[category]) {
+        groups[category].push(field);
       } else {
-        groups.other.push(field);
+        groups.additional.push(field);
       }
     }
 
     return groups;
-  }, [extraction]);
+  }, [extraction, diagnostics]);
+
+  const totalDisplayedFields =
+    groupedFields.identification.length +
+    groupedFields.declarations.length +
+    groupedFields.additional.length;
 
   // Categorize compliance results
   const complianceStats = useMemo(() => {
@@ -503,11 +527,15 @@ export const AssessmentDetail = () => {
   }
 
   const status = assessment.assessmentStatus;
-  const isEditable = ["draft", "uploaded"].includes(status);
-  const canAnalyze = images.length > 0 && ["draft", "uploaded", "failed"].includes(status);
+  const isEditable = ["draft", "uploaded", "failed"].includes(status);
+  const canAnalyze =
+    images.length > 0 &&
+    ["draft", "uploaded", "failed", "extraction_review"].includes(status);
   const isReviewPhase = status === "extraction_review";
   const isReadyForValidation = status === "ready_for_validation";
   const isValidationCompleted = status === "validation_completed";
+  const isManualReview = status === "manual_review";
+  const canRunCompliance = ["ready_for_validation", "validation_completed", "manual_review"].includes(status);
 
   return (
     <div className="space-y-6">
@@ -534,12 +562,12 @@ export const AssessmentDetail = () => {
         <div className="flex items-center gap-3 flex-wrap">
           {canAnalyze && (
             <Button
-              variant="primary"
-              icon={Sparkles}
+              variant={isReviewPhase ? "outline" : "primary"}
+              icon={isReviewPhase ? RefreshCw : Sparkles}
               onClick={handleTriggerAnalysis}
               isLoading={isAnalyzing}
             >
-              Run AI Label Extraction
+              {isReviewPhase ? "Re-run AI Extraction" : "Run AI Label Extraction"}
             </Button>
           )}
 
@@ -548,24 +576,24 @@ export const AssessmentDetail = () => {
               variant="primary"
               icon={CheckCircle2}
               onClick={() => setIsApprovalModalOpen(true)}
-              disabled={!extraction || extraction.processingStatus !== "completed"}
+              disabled={isAnalyzing || !extraction || extraction.processingStatus !== "completed"}
             >
               Approve Extraction
             </Button>
           )}
 
-          {isReadyForValidation && (
+          {canRunCompliance && (
             <Button
               variant="primary"
               icon={ShieldCheck}
               onClick={handleRunComplianceCheck}
               isLoading={isRunningCompliance}
             >
-              Run Compliance Check
+              {isReadyForValidation ? "Run Compliance Check" : "Re-run Compliance Check"}
             </Button>
           )}
 
-          {["extraction_review", "ready_for_validation", "validation_completed", "manual_review"].includes(status) && (
+          {["validation_completed", "manual_review"].includes(status) && (
             <Button
               variant="outline"
               icon={FileText}
@@ -583,29 +611,43 @@ export const AssessmentDetail = () => {
           {LIFECYCLE_STEPS.map((step, idx) => {
             const isCurrent = step.statuses.includes(status);
             const stepOrder = LIFECYCLE_STEPS.findIndex((s) => s.statuses.includes(status));
-            const isCompleted = stepOrder > idx || status === "validation_completed";
+            const isCompleted = stepOrder > idx || isValidationCompleted;
+            const isManualReviewStep = isCurrent && isManualReview && step.key === "validation_completed";
+            const stepLabel = isManualReviewStep ? "Manual Review Required" : step.label;
 
             return (
               <div
                 key={step.key}
-                className={`flex items-center gap-2.5 p-2 rounded-xl text-xs font-semibold transition-all ${isCurrent
-                  ? "bg-teal-50 text-teal-800 border border-teal-300"
-                  : isCompleted
-                    ? "text-emerald-700 bg-emerald-50/50"
-                    : "text-slate-400 bg-slate-50"
-                  }`}
+                className={`flex items-center gap-2.5 p-2 rounded-xl text-xs font-semibold transition-all ${
+                  isManualReviewStep
+                    ? "bg-amber-50 text-amber-900 border border-amber-300"
+                    : isCurrent
+                      ? "bg-teal-50 text-teal-800 border border-teal-300"
+                      : isCompleted
+                        ? "text-emerald-700 bg-emerald-50/50"
+                        : "text-slate-400 bg-slate-50"
+                }`}
               >
                 <div
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 ${isCurrent
-                    ? "bg-teal-700 text-white"
-                    : isCompleted
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-200 text-slate-500"
-                    }`}
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                    isManualReviewStep
+                      ? "bg-amber-600 text-white"
+                      : isCurrent
+                        ? "bg-teal-700 text-white"
+                        : isCompleted
+                          ? "bg-emerald-600 text-white"
+                          : "bg-slate-200 text-slate-500"
+                  }`}
                 >
-                  {isCompleted ? <Check className="w-3.5 h-3.5" /> : idx + 1}
+                  {isManualReviewStep ? (
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                  ) : isCompleted ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    idx + 1
+                  )}
                 </div>
-                <span className="truncate">{step.label}</span>
+                <span className="truncate" title={stepLabel}>{stepLabel}</span>
               </div>
             );
           })}
@@ -675,6 +717,30 @@ export const AssessmentDetail = () => {
         <CardHeader
           title={`Packaging Images (${images.length} / ${MAX_IMAGES_LIMIT})`}
           subtitle="Pack photos examined for statutory Legal Metrology declarations"
+          action={
+            images.length < MAX_IMAGES_LIMIT && isEditable ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={Upload}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploading}
+                >
+                  Upload Images
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={Camera}
+                  onClick={() => setIsCameraModalOpen(true)}
+                  disabled={isUploading || images.length + selectedFiles.length >= MAX_IMAGES_LIMIT}
+                >
+                  Capture from Camera
+                </Button>
+              </div>
+            ) : null
+          }
         />
 
         {images.length < MAX_IMAGES_LIMIT && isEditable && (
@@ -847,7 +913,7 @@ export const AssessmentDetail = () => {
         <Card>
           <CardHeader
             title="AI Extraction Review & Corrections"
-            subtitle={`Model: ${extraction.modelVersion || "FastAPI ML Pipeline"} • Status: ${extraction.processingStatus}`}
+            subtitle={`Model: ${extraction.modelVersion || "Flask ML Model 1"} • Status: ${extraction.processingStatus}`}
             action={
               <div className="flex items-center gap-2">
                 <Button
@@ -864,6 +930,7 @@ export const AssessmentDetail = () => {
                     size="sm"
                     icon={CheckCircle2}
                     onClick={() => setIsApprovalModalOpen(true)}
+                    disabled={isAnalyzing || extraction.processingStatus !== "completed"}
                   >
                     Approve Extraction
                   </Button>
@@ -871,6 +938,140 @@ export const AssessmentDetail = () => {
               </div>
             }
           />
+
+          {extraction.processingStatus === "failed" && (
+            <div className="mt-4 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Extraction Processing Failed</p>
+                  <p className="mt-0.5 text-rose-800">
+                    {extraction.errorMessage || "The ML service could not process the submitted packaging images. Replace rejected or unreadable images above and retry extraction."}
+                  </p>
+                </div>
+              </div>
+              {diagnostics.perImageFailures.length > 0 && (
+                <ul className="list-disc list-inside pl-6 space-y-1 text-rose-800">
+                  {diagnostics.perImageFailures.map((item, idx) => (
+                    <li key={idx}>
+                      <strong>{item.filename}</strong> ({item.stage}): {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {diagnostics.manualReviewRequired && extraction.processingStatus === "completed" && (
+            <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Manual Review Required by ML Service:</span>{" "}
+                <span>
+                  Inspect missing, low-quality, or conflicting declarations carefully before approving for compliance validation.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {(diagnostics.averageConfidencePercent !== null || diagnostics.method || diagnostics.conflictingFields.length > 0 || diagnostics.extractedText) && (
+            <div className="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                {diagnostics.averageConfidencePercent !== null && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 font-semibold">
+                    Overall Average OCR Confidence:
+                    <strong className="text-teal-700 font-mono">
+                      {diagnostics.averageConfidencePercent}%
+                    </strong>
+                  </span>
+                )}
+                {diagnostics.method && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700">
+                    OCR Method: <strong className="font-mono">{diagnostics.method}</strong>
+                  </span>
+                )}
+                {diagnostics.conflictingFields.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Conflicting Fields: {diagnostics.conflictingFields.map(formatFieldLabel).join(", ")}
+                  </span>
+                )}
+                {diagnostics.extractedText && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRawOcrText((prev) => !prev)}
+                    className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-teal-700 hover:border-teal-300 font-semibold transition-colors"
+                  >
+                    {showRawOcrText ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5" />
+                        <span>Hide Raw OCR Text</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>Show Raw OCR Text</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {showRawOcrText && diagnostics.extractedText && (
+                <pre className="p-3 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono whitespace-pre-wrap break-words max-h-60 overflow-y-auto">
+                  {diagnostics.extractedText}
+                </pre>
+              )}
+            </div>
+          )}
+
+          {diagnostics.missingFields.length > 0 && (
+            <div className="mt-4 p-4 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-amber-900">
+                  Missing Fields Reported by ML Service ({diagnostics.missingFields.length})
+                </h4>
+                <span className="text-[11px] text-amber-700">
+                  Add verified values directly from packaging inspection
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {diagnostics.missingFields.map((missing) => (
+                  <div
+                    key={missing.rawName}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs ${
+                      missing.isResolved
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-white border-amber-200 text-slate-800"
+                    }`}
+                  >
+                    <span className="font-semibold">{missing.label}</span>
+                    {missing.isResolved ? (
+                      <span className="text-[10px] font-bold uppercase text-emerald-700">
+                        Added
+                      </span>
+                    ) : isReviewPhase ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenCorrection({
+                            fieldName: missing.fieldName,
+                            value: null,
+                            isMissingEntry: true,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 hover:text-teal-900"
+                      >
+                        <Plus className="w-3 h-3" /> Add Value
+                      </button>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-amber-700">Missing</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {extraction.warnings?.length > 0 && (
             <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
@@ -902,6 +1103,11 @@ export const AssessmentDetail = () => {
 
           {/* Sectional Fields Grouping */}
           <div className="mt-6 space-y-6">
+            {totalDisplayedFields === 0 && (
+              <div className="p-6 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 text-center text-xs text-slate-600">
+                No verified field values were extracted automatically. Review the raw OCR text or add missing declarations above.
+              </div>
+            )}
             {Object.keys(FIELD_GROUPS).map((groupKey) => {
               const groupDef = FIELD_GROUPS[groupKey];
               const fields = groupedFields[groupKey] || [];
@@ -922,12 +1128,10 @@ export const AssessmentDetail = () => {
 
                   <div className="divide-y divide-slate-100">
                     {fields.map((field, idx) => {
-                      const conf =
-                        field.confidence !== null && field.confidence !== undefined
-                          ? Math.round(field.confidence * 100)
-                          : null;
-
                       const isFieldCorrected = Boolean(field.isCorrected);
+                      const fieldDiag = getFieldDiagnosticDetails(field, diagnostics);
+                      const conf = resolveFieldConfidencePercent(field, diagnostics);
+                      const originalConf = resolveOriginalFieldConfidencePercent(field);
 
                       return (
                         <div
@@ -937,8 +1141,8 @@ export const AssessmentDetail = () => {
                           {/* Field Identification & Status Tag */}
                           <div className="min-w-0 md:w-1/3">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-bold text-slate-800 capitalize">
-                                {field.fieldName?.replace(/([A-Z])/g, " $1")}
+                              <span className="text-xs font-bold text-slate-800">
+                                {formatFieldLabel(field.fieldName)}
                               </span>
 
                               {isFieldCorrected ? (
@@ -950,7 +1154,26 @@ export const AssessmentDetail = () => {
                                   OCR Detected
                                 </span>
                               )}
+
+                              {fieldDiag.isConflicting && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                                  <AlertTriangle className="w-2.5 h-2.5" /> Conflict
+                                </span>
+                              )}
+
+                              {!isFieldCorrected && !fieldDiag.isConflicting && fieldDiag.needsReview && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-50/70 text-amber-800 border border-amber-200/70">
+                                  Needs Review
+                                </span>
+                              )}
                             </div>
+
+                            {fieldDiag.sourceImageName && (
+                              <p className="text-[10px] text-slate-500 mt-1 inline-flex items-center gap-1">
+                                <ImageIcon className="w-3 h-3 text-slate-400" />
+                                <span>Source: {fieldDiag.sourceImageName}</span>
+                              </p>
+                            )}
 
                             {field.editReason && (
                               <p className="text-[11px] text-teal-800 mt-1 italic">
@@ -959,24 +1182,71 @@ export const AssessmentDetail = () => {
                             )}
                           </div>
 
-                          {/* Current Value & Diff Preview */}
+                          {/* Current Value, Candidates & Diff Preview */}
                           <div className="flex-1 min-w-0">
-                            <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/60 font-mono text-xs text-slate-900 break-all">
-                              {typeof field.value === "object" && field.value !== null
-                                ? JSON.stringify(field.value)
-                                : field.value !== null && field.value !== undefined && String(field.value).trim() !== ""
-                                  ? String(field.value)
-                                  : <span className="text-slate-400 italic">Not Detected / Empty</span>}
+                            <div className="p-2 rounded-lg bg-slate-50 border border-slate-200/60 font-mono text-xs text-slate-900 break-words">
+                              {(() => {
+                                const formatted = formatExtractedDisplayValue(field.value);
+                                if (formatted !== null) return formatted;
+                                if (fieldDiag.isConflicting || fieldDiag.candidates.length > 0) {
+                                  return (
+                                    <span className="text-amber-700 italic">
+                                      Unresolved conflict — review candidates below or click Edit
+                                    </span>
+                                  );
+                                }
+                                return <span className="text-slate-400 italic">Not Detected / Empty</span>;
+                              })()}
                             </div>
 
-                            {isFieldCorrected && field.originalValue !== undefined && (
-                              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-400">
+                            {fieldDiag.candidates.length > 0 && (
+                              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-[10px] text-slate-500">
+                                <span className="font-semibold">Candidates:</span>
+                                {fieldDiag.candidates.map((cand, cIdx) => {
+                                  const isObj = typeof cand === "object" && cand !== null;
+                                  const displayVal = isObj
+                                    ? cand.value ?? cand.normalizedValue ?? cand.originalText ?? JSON.stringify(cand)
+                                    : String(cand);
+                                  const candConfPct = getCandidateConfidencePercent(cand);
+                                  const candConf = candConfPct !== null ? `${candConfPct}%` : null;
+                                  const candSrc = isObj ? cand.sourceImage : null;
+                                  const candTitle = isObj && cand.originalText
+                                    ? `OCR: ${cand.originalText}${candSrc ? ` (${candSrc})` : ""}`
+                                    : undefined;
+
+                                  return (
+                                    <span
+                                      key={cIdx}
+                                      title={candTitle}
+                                      className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-slate-700"
+                                    >
+                                      {typeof displayVal === "object" ? JSON.stringify(displayVal) : String(displayVal)}
+                                      {(candSrc || candConf) && (
+                                        <span className="ml-1 text-[9px] font-sans text-slate-500">
+                                          ({[candSrc, candConf].filter(Boolean).join(" • ")})
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {isFieldCorrected && (
+                              <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10px] text-slate-400">
                                 <span>Original OCR:</span>
                                 <span className="line-through font-mono">
-                                  {typeof field.originalValue === "object"
+                                  {field.originalValue === null || field.originalValue === undefined
+                                    ? "None (missing field)"
+                                    : typeof field.originalValue === "object"
                                     ? JSON.stringify(field.originalValue)
                                     : String(field.originalValue || "Empty")}
                                 </span>
+                                {originalConf !== null && (
+                                  <span className="text-slate-400">
+                                    (Original ML Confidence: {originalConf}%)
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
@@ -984,7 +1254,14 @@ export const AssessmentDetail = () => {
                           {/* Confidence Score & Action */}
                           <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
                             <div>
-                              {conf !== null ? (
+                              {isFieldCorrected ? (
+                                <span
+                                  className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 border border-teal-200/60"
+                                  title="Manually verified/corrected value (does not inherit prior ML confidence)"
+                                >
+                                  Manual Correction
+                                </span>
+                              ) : conf !== null ? (
                                 <span
                                   className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg ${conf >= 80
                                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
@@ -992,12 +1269,12 @@ export const AssessmentDetail = () => {
                                       ? "bg-amber-50 text-amber-700 border border-amber-200/60"
                                       : "bg-rose-50 text-rose-700 border border-rose-200/60"
                                     }`}
-                                  title={`OCR Confidence: ${conf}%`}
+                                  title={`Field Confidence: ${conf}%`}
                                 >
-                                  {conf}%
+                                  Confidence: {conf}%
                                 </span>
                               ) : (
-                                <span className="text-xs text-slate-400">—</span>
+                                <span className="text-xs text-slate-400">Confidence unavailable</span>
                               )}
                             </div>
 
@@ -1024,7 +1301,7 @@ export const AssessmentDetail = () => {
       )}
 
       {/* Compliance Results Section */}
-      {(isReadyForValidation || isValidationCompleted || complianceResults.length > 0) && (
+      {(canRunCompliance || complianceResults.length > 0) && (
         <Card>
           <CardHeader
             title="Legal Metrology Compliance Evaluation"
@@ -1041,7 +1318,7 @@ export const AssessmentDetail = () => {
                     View Official Report
                   </Button>
                 )}
-                {isReadyForValidation && (
+                {canRunCompliance && (
                   <Button
                     variant="primary"
                     size="sm"
@@ -1049,7 +1326,7 @@ export const AssessmentDetail = () => {
                     onClick={handleRunComplianceCheck}
                     isLoading={isRunningCompliance}
                   >
-                    Run Compliance Check
+                    {isReadyForValidation ? "Run Compliance Check" : "Re-run Compliance Check"}
                   </Button>
                 )}
               </div>
@@ -1125,16 +1402,18 @@ export const AssessmentDetail = () => {
                 <p className="text-sm font-semibold text-slate-800">
                   {isReadyForValidation
                     ? "Extraction approved! Click 'Run Compliance Check' to verify against Legal Metrology rules."
-                    : "Compliance evaluation will become available once the extraction is reviewed and approved."}
+                    : canRunCompliance
+                      ? "No compliance findings recorded yet. Click 'Re-run Compliance Check' to evaluate against active Legal Metrology rules."
+                      : "Compliance evaluation will become available once the extraction is reviewed and approved."}
                 </p>
-                {isReadyForValidation && (
+                {canRunCompliance && (
                   <Button
                     variant="primary"
                     icon={ShieldCheck}
                     onClick={handleRunComplianceCheck}
                     isLoading={isRunningCompliance}
                   >
-                    Run Compliance Check
+                    {isReadyForValidation ? "Run Compliance Check" : "Re-run Compliance Check"}
                   </Button>
                 )}
               </div>
@@ -1245,13 +1524,34 @@ export const AssessmentDetail = () => {
       <Modal
         isOpen={Boolean(editingField)}
         onClose={() => !isSavingCorrection && setEditingField(null)}
-        title={`Correct Declaration: ${editingField?.fieldName?.replace(/([A-Z])/g, " $1")}`}
+        title={
+          editingField?.isMissingEntry
+            ? `Add Missing Declaration: ${formatFieldLabel(editingField?.fieldName)}`
+            : `Correct Declaration: ${formatFieldLabel(editingField?.fieldName)}`
+        }
         maxWidth="max-w-lg"
       >
         <div className="space-y-4">
           <p className="text-xs text-slate-500">
-            Override OCR detections with verified physical label values. The original detection will be preserved for audit history.
+            {editingField?.isMissingEntry
+              ? "Enter the verified declaration value observed on the product packaging. It will be saved with your reviewer audit trail."
+              : "Override OCR detections with verified physical label values. The original detection and structured metadata will be preserved for audit history."}
           </p>
+
+          {editingField?.value &&
+            typeof editingField.value === "object" &&
+            !Array.isArray(editingField.value) &&
+            Object.keys(editingField.value).filter((k) => k !== "value" && k !== "unit").length > 0 && (
+              <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-200 text-[11px] text-teal-800">
+                Preserved structured attributes:{" "}
+                <span className="font-mono font-semibold">
+                  {Object.entries(editingField.value)
+                    .filter(([k]) => k !== "value" && k !== "unit")
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(", ")}
+                </span>
+              </div>
+            )}
 
           <div>
             <label className="text-xs font-bold text-slate-700 block mb-1">
@@ -1379,6 +1679,17 @@ export const AssessmentDetail = () => {
           </div>
         </div>
       </Modal>
+
+      {/* Camera Capture Modal */}
+      <CameraCaptureModal
+        isOpen={isCameraModalOpen}
+        onClose={() => setIsCameraModalOpen(false)}
+        remainingSlots={Math.max(0, MAX_IMAGES_LIMIT - (images.length + selectedFiles.length))}
+        maxFileSizeBytes={MAX_FILE_SIZE_BYTES}
+        onUploadCaptured={handleUploadCameraCaptures}
+        isUploading={isUploading}
+        uploadProgress={uploadProgress}
+      />
 
       {/* Fullscreen Image Preview Lightbox */}
       <Modal

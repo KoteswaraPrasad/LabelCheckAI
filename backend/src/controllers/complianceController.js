@@ -3,6 +3,7 @@ import Assessment from "../models/Assessment.js";
 import ExtractionResult from "../models/ExtractionResult.js";
 import ComplianceResult from "../models/ComplianceResult.js";
 import { evaluateAssessmentCompliance } from "../services/complianceProvider.js";
+import { notifyUniqueRecipients } from "../services/notificationService.js";
 
 /**
  * Validates assessment ID, checks existence, and enforces ownership rules.
@@ -114,6 +115,25 @@ export const runComplianceCheck = async (req, res, next) => {
         }
         assessment.completedAt = new Date();
         await assessment.save();
+
+        const complianceHeadline =
+            overallStatus === "compliant"
+                ? "Compliance Check Passed"
+                : overallStatus === "requires_review"
+                ? "Compliance Requires Manual Review"
+                : "Compliance Check Completed with Findings";
+
+        await notifyUniqueRecipients([assessment.createdBy, req.user._id], () => ({
+            actor: req.user._id,
+            type: "COMPLIANCE_COMPLETED",
+            severity: overallStatus === "compliant" ? "success" : "warning",
+            title: complianceHeadline,
+            message: `Evaluation finished for ${assessment.product?.productName || "assessment"}: ${statistics?.passed ?? 0} passed, ${statistics?.needsAttention ?? 0} needs attention, ${statistics?.manualReview ?? 0} manual review.`,
+            resourceType: "Assessment",
+            resourceId: assessment._id,
+            link: `/assessments/${assessment._id}`,
+            dedupeKey: `compliance_completed:${assessment._id}:${assessment.completedAt.getTime()}`,
+        }));
 
         return res.status(200).json({
             success: true,

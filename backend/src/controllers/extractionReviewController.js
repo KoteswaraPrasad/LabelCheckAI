@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import Assessment from "../models/Assessment.js";
 import ExtractionResult from "../models/ExtractionResult.js";
+import { notifyUniqueRecipients } from "../services/notificationService.js";
+import { resolveCanonicalExtractionFieldName } from "../utils/extractionAdapter.js";
 
 /**
  * Validates the assessment ID, checks existence, and enforces ownership rules.
@@ -152,11 +154,33 @@ export const updateExtractedFields = async (req, res, next) => {
             });
         }
 
-        // Build a map of existing fields for O(1) lookup and to index subdocuments
+        // Build lookup for existing extractedFields and actual reported missing fields
+        const toCanonicalKey = (key) => resolveCanonicalExtractionFieldName(key);
+
         const existingFieldMap = new Map();
+        const existingCanonicalMap = new Map();
         extraction.extractedFields.forEach((field, index) => {
             existingFieldMap.set(field.fieldName, index);
+            if (field.originalFieldName) {
+                existingFieldMap.set(field.originalFieldName, index);
+            }
+            existingCanonicalMap.set(toCanonicalKey(field.fieldName), index);
         });
+
+        const rawMissingList = Array.isArray(extraction.rawResponse?.missingFields)
+            ? extraction.rawResponse.missingFields
+            : Array.isArray(extraction.rawResponse?.missing_fields)
+            ? extraction.rawResponse.missing_fields
+            : [];
+
+        const allowedMissingFields = new Set();
+        for (const missingKey of rawMissingList) {
+            if (typeof missingKey === "string" && missingKey.trim()) {
+                const trimmed = missingKey.trim();
+                allowedMissingFields.add(trimmed);
+                allowedMissingFields.add(toCanonicalKey(trimmed));
+            }
+        }
 
         const allowedKeys = new Set(["fieldName", "value", "editReason"]);
         const seenFieldNames = new Set();
@@ -199,20 +223,27 @@ export const updateExtractedFields = async (req, res, next) => {
 
             const fieldName = item.fieldName.trim();
 
-            // Reject duplicate fieldName entries in the same request
-            if (seenFieldNames.has(fieldName)) {
+            // Reject duplicate fieldName entries in the same request (including snake/camel and alias variants)
+            const canonicalFieldKey = toCanonicalKey(fieldName);
+            if (seenFieldNames.has(fieldName) || seenFieldNames.has(canonicalFieldKey)) {
                 return res.status(400).json({
                     success: false,
                     message: `Duplicate fieldName '${fieldName}' in request.`
                 });
             }
             seenFieldNames.add(fieldName);
+            seenFieldNames.add(canonicalFieldKey);
 
-            // Reject unknown field names
-            if (!existingFieldMap.has(fieldName)) {
+            // Allow updating existing extracted fields or adding actual missing fields reported by extraction
+            const existsInExtraction =
+                existingFieldMap.has(fieldName) || existingCanonicalMap.has(canonicalFieldKey);
+            const isReportedMissing =
+                allowedMissingFields.has(fieldName) || allowedMissingFields.has(canonicalFieldKey);
+
+            if (!existsInExtraction && !isReportedMissing) {
                 return res.status(400).json({
                     success: false,
-                    message: `Field '${fieldName}' does not exist in the extracted fields.`
+                    message: `Field '${fieldName}' does not exist in the extracted fields or reported missing fields.`
                 });
             }
 
@@ -247,29 +278,63 @@ export const updateExtractedFields = async (req, res, next) => {
 
         const now = new Date();
 
-        // Correction pass: update authorized fields, preserve raw evidence, confidence, and image ref
+        // Correction pass: update existing fields or add reported missing fields while preserving history
         for (const item of fields) {
             const fieldName = item.fieldName.trim();
-            const fieldIndex = existingFieldMap.get(fieldName);
-            const targetField = extraction.extractedFields[fieldIndex];
+            const canonicalKey = toCanonicalKey(fieldName);
+            const existingIndex = existingFieldMap.get(fieldName) ?? existingCanonicalMap.get(canonicalKey);
 
-            // On first correction, copy existing value into originalValue.
-            // On subsequent corrections, preserve originalValue from the first correction.
-            if (!targetField.isCorrected) {
-                targetField.originalValue = targetField.value;
-            }
+            if (existingIndex !== undefined) {
+                const targetField = extraction.extractedFields[existingIndex];
 
-            // Assign updated value (null, string, number, or nested object)
-            targetField.value = item.value;
+                // On first correction, copy existing value & ML confidence metadata into original* fields.
+                // Manually corrected values must not inherit the prior ML confidence.
+                if (!targetField.isCorrected) {
+                    targetField.originalValue = targetField.value;
+                    targetField.originalConfidence = targetField.confidence ?? null;
+                    targetField.originalSourceOcrConfidence = targetField.sourceOcrConfidence ?? null;
+                }
 
-            // Set audit tracking fields
-            targetField.isCorrected = true;
-            targetField.correctedBy = req.user._id;
-            targetField.correctedAt = now;
+                // Assign updated value (null, string, number, or nested object) and clear active ML confidence
+                targetField.value = item.value;
+                targetField.confidence = null;
+                targetField.sourceOcrConfidence = null;
 
-            // Save optional editReason
-            if (item.editReason !== undefined) {
-                targetField.editReason = item.editReason ? item.editReason.trim() : null;
+                // Set audit tracking fields
+                targetField.isCorrected = true;
+                targetField.needsReview = false;
+                targetField.correctedBy = req.user._id;
+                targetField.correctedAt = now;
+
+                // Save optional editReason
+                if (item.editReason !== undefined) {
+                    targetField.editReason = item.editReason ? item.editReason.trim() : null;
+                }
+            } else {
+                const newIndex = extraction.extractedFields.length;
+                const persistedFieldName = canonicalKey || fieldName;
+                extraction.extractedFields.push({
+                    fieldName: persistedFieldName,
+                    value: item.value,
+                    confidence: null,
+                    sourceOcrConfidence: null,
+                    sourceImage: null,
+                    originalValue: null,
+                    originalConfidence: null,
+                    originalSourceOcrConfidence: null,
+                    isCorrected: true,
+                    needsReview: false,
+                    correctedBy: req.user._id,
+                    correctedAt: now,
+                    editReason:
+                        item.editReason !== undefined
+                            ? item.editReason
+                                ? item.editReason.trim()
+                                : null
+                            : null
+                });
+                existingFieldMap.set(persistedFieldName, newIndex);
+                existingCanonicalMap.set(canonicalKey, newIndex);
             }
 
             // Confidence and sourceImage remain untouched
@@ -393,6 +458,18 @@ export const approveExtraction = async (req, res, next) => {
         // Save both documents
         await extraction.save();
         await assessment.save();
+
+        await notifyUniqueRecipients([assessment.createdBy, req.user._id], () => ({
+            actor: req.user._id,
+            type: "EXTRACTION_APPROVED",
+            severity: "success",
+            title: "Extraction Approved",
+            message: "Extracted label declarations were approved. Assessment is ready for compliance validation.",
+            resourceType: "Assessment",
+            resourceId: assessment._id,
+            link: `/assessments/${assessment._id}`,
+            dedupeKey: `extraction_approved:${assessment._id}:${now.getTime()}`,
+        }));
 
         // Populate extraction references for clean response
         await extraction.populate([

@@ -1,6 +1,6 @@
 const VALID_MODES = new Set(["mock", "live"]);
 const DEFAULT_ML_URL = "http://localhost:8000";
-const DEFAULT_ML_TIMEOUT_MS = 120000;
+const DEFAULT_ML_TIMEOUT_MS = 600000;
 const MAX_ASSESSMENT_IMAGES = 5;
 
 const parsePositiveInteger = (rawValue, envName, fallbackValue) => {

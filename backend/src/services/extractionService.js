@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import ExtractionResult from "../models/ExtractionResult.js";
 import PackageImage from "../models/PackageImage.js";
+import { createNotification } from "./notificationService.js";
 
 import { getMlConfig } from "../config/mlConfig.js";
 import {
@@ -13,16 +14,69 @@ import {
 } from "./mlService.js";
 
 const normalizeExtractedFields = (fields, images) => {
+    const validImageIds = new Set(
+        (images || []).map((image) => image?._id?.toString()).filter(Boolean)
+    );
+    const resolveValidImageId = (candidateId) => {
+        if (!candidateId) return null;
+        const idStr = candidateId.toString();
+        return validImageIds.has(idStr) ? idStr : null;
+    };
+
     if (Array.isArray(fields)) {
-        return fields.map(field => ({
+        return fields.map((field) => ({
             fieldName: field.fieldName,
+            originalFieldName: field.originalFieldName ?? null,
             value: field.value ?? null,
-            confidence: field.confidence ?? null,
-            sourceImage: images.some(
-                image => image._id.toString() === field.sourceImageId
-            )
-                ? field.sourceImageId
-                : null
+            normalizedValue:
+                field.normalizedValue !== undefined ? field.normalizedValue : (field.value ?? null),
+            originalText: field.originalText ?? null,
+            confidence:
+                typeof field.confidence === "number" &&
+                Number.isFinite(field.confidence) &&
+                field.confidence >= 0 &&
+                field.confidence <= 1
+                    ? field.confidence
+                    : null,
+            sourceOcrConfidence:
+                typeof field.sourceOcrConfidence === "number" &&
+                Number.isFinite(field.sourceOcrConfidence)
+                    ? field.sourceOcrConfidence
+                    : null,
+            sourceImage: resolveValidImageId(field.sourceImageId || field.sourceImage),
+            sourceImageName: field.sourceImageName ?? null,
+            sourceEngine: field.sourceEngine ?? null,
+            validationStatus: field.validationStatus ?? null,
+            validationMessage: field.validationMessage ?? null,
+            needsReview: Boolean(field.needsReview),
+            isConflicting: Boolean(field.isConflicting),
+            originalValue: null,
+            originalConfidence: null,
+            originalSourceOcrConfidence: null,
+            isCorrected: Boolean(field.isCorrected),
+            candidates: Array.isArray(field.candidates)
+                ? field.candidates.map((cand) => ({
+                      value: cand?.value ?? null,
+                      normalizedValue: cand?.normalizedValue ?? cand?.value ?? null,
+                      originalText: cand?.originalText ?? null,
+                      confidence:
+                          typeof cand?.confidence === "number" &&
+                          Number.isFinite(cand.confidence) &&
+                          cand.confidence >= 0 &&
+                          cand.confidence <= 1
+                              ? cand.confidence
+                              : null,
+                      sourceOcrConfidence:
+                          typeof cand?.sourceOcrConfidence === "number" &&
+                          Number.isFinite(cand.sourceOcrConfidence)
+                              ? cand.sourceOcrConfidence
+                              : null,
+                      sourceImage: cand?.sourceImage ?? null,
+                      sourceImageId: resolveValidImageId(cand?.sourceImageId),
+                      sourceEngine: cand?.sourceEngine ?? null,
+                      needsReview: Boolean(cand?.needsReview)
+                  }))
+                : []
         }));
     }
 
@@ -78,6 +132,9 @@ const saveCompletedExtraction = async (
     extraction.processingStatus = "completed";
     extraction.errorMessage = null;
     extraction.extractedAt = new Date();
+    extraction.reviewedBy = null;
+    extraction.reviewedAt = null;
+    extraction.reviewNotes = null;
 
     await extraction.save();
 
@@ -152,6 +209,18 @@ export const startExtraction = async (assessment) => {
 
                 assessment.assessmentStatus = "failed";
                 await assessment.save();
+
+                await createNotification({
+                    recipient: assessment.createdBy,
+                    type: "EXTRACTION_FAILED",
+                    severity: "error",
+                    title: "Label Extraction Failed",
+                    message: extraction.errorMessage,
+                    resourceType: "Assessment",
+                    resourceId: assessment._id,
+                    link: `/assessments/${assessment._id}`,
+                    dedupeKey: `extraction_failed:${assessment._id}:${extraction.updatedAt?.getTime() || Date.now()}`,
+                });
             }
 
             throw new MlServiceError(mockResult.error || "Mock extraction failed.", {
@@ -168,6 +237,18 @@ export const startExtraction = async (assessment) => {
 
         assessment.assessmentStatus = "extraction_review";
         await assessment.save();
+
+        await createNotification({
+            recipient: assessment.createdBy,
+            type: "EXTRACTION_COMPLETED",
+            severity: extraction.warnings?.length ? "warning" : "success",
+            title: "Extraction Ready for Review",
+            message: `Label OCR extraction finished (${extraction.extractedFields?.length || 0} fields detected). Review and approve before compliance check.`,
+            resourceType: "Assessment",
+            resourceId: assessment._id,
+            link: `/assessments/${assessment._id}`,
+            dedupeKey: `extraction_completed:${assessment._id}:${extraction.extractedAt?.getTime() || Date.now()}`,
+        });
 
         return extraction;
     }
@@ -194,6 +275,18 @@ export const startExtraction = async (assessment) => {
 
             assessment.assessmentStatus = "failed";
             await assessment.save();
+
+            await createNotification({
+                recipient: assessment.createdBy,
+                type: "EXTRACTION_FAILED",
+                severity: "error",
+                title: "Label Extraction Failed",
+                message: errorMessage,
+                resourceType: "Assessment",
+                resourceId: assessment._id,
+                link: `/assessments/${assessment._id}`,
+                dedupeKey: `extraction_failed:${assessment._id}:${extraction.updatedAt?.getTime() || Date.now()}`,
+            });
         }
 
         throw new MlServiceError(errorMessage, {
@@ -211,6 +304,18 @@ export const startExtraction = async (assessment) => {
 
     assessment.assessmentStatus = "extraction_review";
     await assessment.save();
+
+    await createNotification({
+        recipient: assessment.createdBy,
+        type: "EXTRACTION_COMPLETED",
+        severity: extraction.warnings?.length ? "warning" : "success",
+        title: "Extraction Ready for Review",
+        message: `Label OCR extraction finished (${extraction.extractedFields?.length || 0} fields detected). Review and approve before compliance check.`,
+        resourceType: "Assessment",
+        resourceId: assessment._id,
+        link: `/assessments/${assessment._id}`,
+        dedupeKey: `extraction_completed:${assessment._id}:${extraction.extractedAt?.getTime() || Date.now()}`,
+    });
 
     return extraction;
 };
