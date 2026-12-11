@@ -22,7 +22,22 @@ export const uploadImageToCloudinary = (file, assessmentId) => {
 };
 
 export const deleteImageFromCloudinary = async (publicId) => {
-    return cloudinary.uploader.destroy(publicId, {
+    if (!publicId) {
+        return { result: "not found" };
+    }
+
+    const result = await cloudinary.uploader.destroy(publicId, {
         resource_type: "image"
     });
+
+    if (
+        result &&
+        result.result &&
+        result.result !== "ok" &&
+        result.result !== "not found"
+    ) {
+        throw new Error(`Cloudinary deletion failed with status: ${result.result}`);
+    }
+
+    return result;
 };

@@ -2,6 +2,7 @@
 import express from "express";
 
 import {
+    validateImageUploadPreconditions,
     uploadAssessmentImages,
     getAssessmentImages,
     deleteAssessmentImage
@@ -18,6 +19,7 @@ router.use(protect);
 router.post(
     "/:assessmentId",
     uploadImagesValidator,
+    validateImageUploadPreconditions,
     upload.array("images", 5),
     uploadAssessmentImages
 );

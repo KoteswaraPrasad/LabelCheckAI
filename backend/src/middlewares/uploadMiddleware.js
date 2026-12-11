@@ -1,11 +1,13 @@
 
 import multer from "multer";
+import ApiError from "../utils/ApiError.js";
 
 const storage = multer.memoryStorage();
 
 const fileFilter = (req, file, cb) => {
     const allowedTypes = [
         "image/jpeg",
+        "image/jpg",
         "image/png",
         "image/webp"
     ];
@@ -13,7 +15,7 @@ const fileFilter = (req, file, cb) => {
     if (allowedTypes.includes(file.mimetype)) {
         cb(null, true);
     } else {
-        cb(new Error("Only JPG, PNG and WEBP images are allowed."));
+        cb(new ApiError(400, "Only JPG, JPEG, PNG and WEBP images are allowed."));
     }
 };
 

@@ -6,6 +6,12 @@ import PackageImage from "../models/PackageImage.js";
 import ExtractionResult from "../models/ExtractionResult.js";
 import ComplianceResult from "../models/ComplianceResult.js";
 import LegalRule from "../models/LegalRule.js";
+import Report from "../models/Report.js";
+import Notification from "../models/Notification.js";
+import {
+    enqueueCloudinaryCleanupTasks,
+    processPendingCleanupTasks
+} from "../services/cleanupService.js";
 
 export const createAssessment = async (req, res) => {
     try {
@@ -197,7 +203,38 @@ export const updateAssessment = async (req, res) => {
     }
 };
 
+const isUnsupportedTransactionError = (error) => {
+    const msg = String(error?.message || "");
+    return (
+        error?.code === 20 ||
+        error?.codeName === "IllegalOperation" ||
+        msg.includes("Transaction numbers are only allowed on a replica set member or mongos") ||
+        msg.includes("sessions are not supported")
+    );
+};
+
+const executeAssessmentCascadeDeletes = async (assessmentId, reportIds, session) => {
+    const sessionOpts = { session };
+    const reportResourceIds = [assessmentId, ...reportIds];
+
+    await ComplianceResult.deleteMany({ assessment: assessmentId }, sessionOpts);
+    await Report.deleteMany({ assessment: assessmentId }, sessionOpts);
+    await ExtractionResult.deleteMany({ assessment: assessmentId }, sessionOpts);
+    await PackageImage.deleteMany({ assessment: assessmentId }, sessionOpts);
+    await Notification.deleteMany(
+        {
+            $or: [
+                { resourceType: "Assessment", resourceId: assessmentId },
+                { resourceType: "Report", resourceId: { $in: reportResourceIds } }
+            ]
+        },
+        sessionOpts
+    );
+    await Assessment.deleteOne({ _id: assessmentId }, sessionOpts);
+};
+
 export const deleteAssessment = async (req, res) => {
+    let session = null;
     try {
         if (!mongoose.isValidObjectId(req.params.id)) {
             return res.status(400).json({
@@ -232,16 +269,92 @@ export const deleteAssessment = async (req, res) => {
             });
         }
 
-        await assessment.deleteOne();
+        const [residualImages, reportDocs] = await Promise.all([
+            PackageImage.find({ assessment: assessment._id })
+                .select("publicId")
+                .lean(),
+            Report.find({ assessment: assessment._id })
+                .select("_id")
+                .lean()
+        ]);
 
-        res.status(200).json({
+        const publicIds = residualImages.map((img) => img.publicId).filter(Boolean);
+        const reportIds = reportDocs.map((doc) => doc._id);
+
+        let enqueuedTasks = [];
+
+        session = await mongoose.startSession();
+        session.startTransaction();
+
+        await executeAssessmentCascadeDeletes(assessment._id, reportIds, session);
+        enqueuedTasks = await enqueueCloudinaryCleanupTasks(
+            publicIds,
+            assessment._id,
+            session
+        );
+
+        await session.commitTransaction();
+
+        let storageCleanup = null;
+        if (enqueuedTasks.length > 0) {
+            const summary = await processPendingCleanupTasks({
+                taskIds: enqueuedTasks.map((t) => t._id),
+                forceRetryDue: true
+            });
+            storageCleanup = {
+                processed: summary.processed,
+                completed: summary.completed,
+                pending: summary.pending
+            };
+        } else {
+            processPendingCleanupTasks({ limit: 10 }).catch(() => {});
+        }
+
+        return res.status(200).json({
             success: true,
-            message: "Assessment deleted successfully."
+            message: "Assessment deleted successfully.",
+            ...(storageCleanup ? { storageCleanup } : {})
         });
     } catch (error) {
-        res.status(500).json({
+        if (session && session.inTransaction()) {
+            await session.abortTransaction().catch(() => {});
+        }
+
+        if (isUnsupportedTransactionError(error)) {
+            return res.status(503).json({
+                success: false,
+                message: "Assessment deletion requires MongoDB transaction support, which is unavailable on this database connection."
+            });
+        }
+
+        return res.status(500).json({
             success: false,
             message: "Unable to delete assessment."
+        });
+    } finally {
+        if (session) {
+            await session.endSession().catch(() => {});
+        }
+    }
+};
+
+export const retryPendingCleanupTasks = async (req, res) => {
+    try {
+        const limit = req.body?.limit || 50;
+        const cleanup = await processPendingCleanupTasks({
+            forceRetryDue: true,
+            limit
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Pending Cloudinary cleanup tasks processed.",
+            cleanup
+        });
+    } catch {
+        return res.status(500).json({
+            success: false,
+            message: "Unable to process pending cleanup tasks."
         });
     }
 };

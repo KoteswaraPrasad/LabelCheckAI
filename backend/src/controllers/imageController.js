@@ -22,21 +22,18 @@ const getAccessibleAssessment = async (assessmentId, user) => {
     return { assessment };
 };
 
-export const uploadAssessmentImages = async (req, res) => {
-    const uploadedAssets = [];
-
+export const validateImageUploadPreconditions = async (req, res, next) => {
     try {
-        if (!mongoose.isValidObjectId(req.params.assessmentId)) {
+        const { assessmentId } = req.params;
+
+        if (!mongoose.isValidObjectId(assessmentId)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid assessment ID."
             });
         }
 
-        const result = await getAccessibleAssessment(
-            req.params.assessmentId,
-            req.user
-        );
+        const result = await getAccessibleAssessment(assessmentId, req.user);
 
         if (result.error === "not_found") {
             return res.status(404).json({
@@ -54,8 +51,67 @@ export const uploadAssessmentImages = async (req, res) => {
 
         const { assessment } = result;
 
-        if (assessment.assessmentStatus !== "draft" &&
-            assessment.assessmentStatus !== "uploaded") {
+        if (!["draft", "uploaded", "failed"].includes(assessment.assessmentStatus)) {
+            return res.status(400).json({
+                success: false,
+                message: "Images cannot be changed at this assessment stage."
+            });
+        }
+
+        if (assessment.images.length >= 5) {
+            return res.status(400).json({
+                success: false,
+                message: "An assessment can contain a maximum of 5 images."
+            });
+        }
+
+        req.assessment = assessment;
+        return next();
+    } catch {
+        return res.status(500).json({
+            success: false,
+            message: "Unable to validate assessment for image upload."
+        });
+    }
+};
+
+export const uploadAssessmentImages = async (req, res) => {
+    const uploadedAssets = [];
+
+    try {
+        let assessment = req.assessment;
+
+        if (!assessment) {
+            if (!mongoose.isValidObjectId(req.params.assessmentId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid assessment ID."
+                });
+            }
+
+            const result = await getAccessibleAssessment(
+                req.params.assessmentId,
+                req.user
+            );
+
+            if (result.error === "not_found") {
+                return res.status(404).json({
+                    success: false,
+                    message: "Assessment not found."
+                });
+            }
+
+            if (result.error === "forbidden") {
+                return res.status(403).json({
+                    success: false,
+                    message: "You cannot upload images to this assessment."
+                });
+            }
+
+            assessment = result.assessment;
+        }
+
+        if (!["draft", "uploaded", "failed"].includes(assessment.assessmentStatus)) {
             return res.status(400).json({
                 success: false,
                 message: "Images cannot be changed at this assessment stage."
@@ -203,7 +259,7 @@ export const deleteAssessmentImage = async (req, res) => {
 
         const { assessment } = result;
 
-        if (!["draft", "uploaded"].includes(assessment.assessmentStatus)) {
+        if (!["draft", "uploaded", "failed"].includes(assessment.assessmentStatus)) {
             return res.status(400).json({
                 success: false,
                 message: "Images cannot be deleted at this assessment stage."

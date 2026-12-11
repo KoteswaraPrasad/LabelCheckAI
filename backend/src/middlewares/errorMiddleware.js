@@ -45,8 +45,16 @@ export const errorHandler = (err, req, res, next) => {
 
     // Multer errors
     else if (err.name === "MulterError") {
-        statusCode = 400;
-        message = err.message;
+        if (err.code === "LIMIT_FILE_SIZE") {
+            statusCode = 413;
+            message = "File too large. Each uploaded image must be 10 MB or smaller.";
+        } else if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+            statusCode = 400;
+            message = "A maximum of 5 images can be uploaded per request using the 'images' field.";
+        } else {
+            statusCode = 400;
+            message = err.message;
+        }
     }
 
     // JWT errors
