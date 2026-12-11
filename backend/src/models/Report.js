@@ -52,6 +52,10 @@ const reportSchema = new mongoose.Schema(
       enum: ["json"],
       default: "json",
     },
+    snapshot: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     generatedAt: {
       type: Date,
       default: Date.now,

@@ -1,9 +1,74 @@
 import {
-  buildReportData,
+  getPersistedReportData,
+  buildReportFilename,
+  generatePersistedReport,
+  listReportsForUser,
   generatePdfStream,
   generatePdfBuffer,
 } from "../services/reportService.js";
 import { sendAssessmentReportEmail } from "../services/emailService.js";
+import { notifyUniqueRecipients } from "../services/notificationService.js";
+
+/**
+ * 0a. listReports
+ * Lists accessible assessments and their official/preliminary report status.
+ */
+export const listReports = async (req, res, next) => {
+  try {
+    const result = await listReportsForUser(req.user, req.query);
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * 0b. generateReport
+ * Generates and persists a Report record for a compliance-completed assessment.
+ */
+export const generateReport = async (req, res, next) => {
+  try {
+    const { assessmentId, reportType = "compliance_summary" } = req.body;
+    const { report, reportData } = await generatePersistedReport(
+      assessmentId,
+      req.user,
+      reportType
+    );
+
+    await notifyUniqueRecipients(
+      [req.user._id, reportData?.assessment?.createdBy?._id || reportData?.assessment?.createdBy],
+      () => ({
+        actor: req.user._id,
+        type: "REPORT_GENERATED",
+        severity: "success",
+        title: "Compliance Report Generated",
+        message: `${reportData?.product?.productName || "Assessment"} report (${reportData?.reportMetadata?.reportReference || reportType}) is ready to view and download.`,
+        resourceType: "Report",
+        resourceId: report?._id || assessmentId,
+        link: `/assessments/${assessmentId}/report`,
+        dedupeKey: `report_generated:${report?._id || assessmentId}:${report?.generatedAt ? new Date(report.generatedAt).getTime() : Date.now()}`,
+      })
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Official compliance report generated successfully.",
+      report,
+      reportData,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    next(error);
+  }
+};
 
 /**
  * 1. getAssessmentReport
@@ -13,7 +78,11 @@ import { sendAssessmentReportEmail } from "../services/emailService.js";
 export const getAssessmentReport = async (req, res, next) => {
   try {
     const { assessmentId } = req.params;
-    const report = await buildReportData(assessmentId, req.user);
+    const report = await getPersistedReportData(
+      assessmentId,
+      req.user,
+      req.query.reportType || null
+    );
 
     return res.status(200).json({
       success: true,
@@ -32,19 +101,23 @@ export const getAssessmentReport = async (req, res, next) => {
 
 /**
  * 2. downloadAssessmentPdf
- * Generates and streams an authoritative, downloadable PDF compliance report.
+ * Generates and streams an authoritative, downloadable PDF from the persisted report snapshot.
  */
 export const downloadAssessmentPdf = async (req, res, next) => {
   try {
     const { assessmentId } = req.params;
-    const reportData = await buildReportData(assessmentId, req.user);
+    const reportData = await getPersistedReportData(
+      assessmentId,
+      req.user,
+      req.query.reportType || null
+    );
 
-    const safeRef =
-      reportData.reportMetadata.reportReference || assessmentId.slice(-8);
-    const filename = `LabelCheckAI_Assessment_${safeRef}.pdf`;
+    const filename = buildReportFilename(reportData, assessmentId);
+    const disposition =
+      req.query.disposition === "inline" ? "inline" : "attachment";
 
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
 
     await generatePdfStream(reportData, res);
   } catch (error) {
@@ -60,12 +133,16 @@ export const downloadAssessmentPdf = async (req, res, next) => {
 
 /**
  * 3. emailAssessmentReport
- * Generates the assessment PDF report and sends it to the authenticated user's registered email.
+ * Generates the assessment PDF report from its persisted snapshot and emails it to the user.
  */
 export const emailAssessmentReport = async (req, res, next) => {
   try {
     const { assessmentId } = req.params;
-    const reportData = await buildReportData(assessmentId, req.user);
+    const reportData = await getPersistedReportData(
+      assessmentId,
+      req.user,
+      req.query.reportType || null
+    );
 
     if (!req.user?.email) {
       return res.status(400).json({
@@ -74,9 +151,7 @@ export const emailAssessmentReport = async (req, res, next) => {
       });
     }
 
-    const safeRef =
-      reportData.reportMetadata.reportReference || assessmentId.slice(-8);
-    const filename = `LabelCheckAI_Assessment_${safeRef}.pdf`;
+    const filename = buildReportFilename(reportData, assessmentId);
 
     const pdfBuffer = await generatePdfBuffer(reportData);
 
@@ -105,6 +180,8 @@ export const emailAssessmentReport = async (req, res, next) => {
 };
 
 export default {
+  listReports,
+  generateReport,
   getAssessmentReport,
   downloadAssessmentPdf,
   emailAssessmentReport,

@@ -5,6 +5,7 @@ import PDFDocument from "pdfkit";
 import Assessment from "../models/Assessment.js";
 import ExtractionResult from "../models/ExtractionResult.js";
 import ComplianceResult from "../models/ComplianceResult.js";
+import Report from "../models/Report.js";
 
 const FIELD_CATEGORIES = {
   identification: [
@@ -1143,8 +1144,445 @@ export const generatePdfBuffer = async (reportData) => {
   return bufferPromise;
 };
 
+/**
+ * Builds a clean, safe filename for downloaded PDF compliance reports.
+ */
+export const buildReportFilename = (reportData, assessmentId) => {
+  const safeRef =
+    reportData?.reportMetadata?.reportReference || String(assessmentId || "").slice(-8);
+  const rawProductName = reportData?.product?.productName || "";
+  const productSlug = String(rawProductName)
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+
+  return productSlug
+    ? `LabelCheckAI_${productSlug}_${safeRef}.pdf`
+    : `LabelCheckAI_Assessment_${safeRef}.pdf`;
+};
+
+/**
+ * Persists or refreshes an official Report snapshot document once compliance
+ * evaluation has completed for an authorized assessment.
+ */
+export const generatePersistedReport = async (
+  assessmentId,
+  user,
+  reportType = "compliance_summary"
+) => {
+  const reportData = await buildReportData(assessmentId, user);
+
+  const isComplianceDone = ["validation_completed", "manual_review"].includes(
+    reportData.assessment.status
+  );
+
+  if (!isComplianceDone || !reportData.compliance?.findings?.length) {
+    const error = new Error(
+      "Compliance evaluation must be completed with evaluated rules before generating an official report."
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const overallStatus = ["compliant", "non_compliant", "requires_review"].includes(
+    reportData.compliance.overallStatus
+  )
+    ? reportData.compliance.overallStatus
+    : "requires_review";
+
+  const extractionFieldsFlat = [
+    ...(reportData.extraction?.fields?.declarations || []),
+    ...(reportData.extraction?.fields?.identification || []),
+    ...(reportData.extraction?.fields?.other || []),
+  ];
+
+  const generatedAt = new Date();
+  const snapshotPayload = {
+    ...reportData,
+    reportMetadata: {
+      ...reportData.reportMetadata,
+      generatedAt: generatedAt.toISOString(),
+      persistedReportType: reportType,
+    },
+  };
+
+  const payload = {
+    assessment: reportData.assessment._id,
+    product: reportData.product._id,
+    generatedBy: user._id,
+    reportType,
+    data: {
+      productInfo: {
+        productName: reportData.product.productName,
+        brand: reportData.product.brand || null,
+        category: reportData.product.category,
+        barcode: reportData.product.barcode || null,
+      },
+      extractionSummary: {
+        processingStatus: reportData.extraction.processingStatus,
+        modelVersion: reportData.extraction.modelVersion,
+        extractedAt: reportData.extraction.extractedAt,
+        reviewedAt: reportData.extraction.reviewedAt,
+        reviewedBy: reportData.extraction.reviewedBy,
+        totalFields: reportData.extraction.totalFields,
+        correctedCount: extractionFieldsFlat.filter((f) => f.isCorrected).length,
+      },
+      complianceResults: reportData.compliance.findings.map((f) => ({
+        ruleCode: f.ruleCode,
+        title: f.title,
+        status: f.status,
+        finding: f.finding,
+        evidence: f.evidence || "",
+        recommendation: f.recommendation || "",
+      })),
+      overallStatus,
+      statistics: {
+        totalRules: reportData.compliance.statistics.total,
+        passed: reportData.compliance.statistics.passed,
+        needsAttention: reportData.compliance.statistics.needsAttention,
+        manualReview: reportData.compliance.statistics.manualReview,
+        notApplicable: reportData.compliance.statistics.notApplicable,
+      },
+    },
+    snapshot: snapshotPayload,
+    format: "json",
+    generatedAt,
+  };
+
+  const savedReport = await Report.findOneAndUpdate(
+    { assessment: reportData.assessment._id, reportType },
+    { $set: payload },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  )
+    .populate("generatedBy", "name email")
+    .lean();
+
+  return {
+    report: savedReport,
+    reportData: snapshotPayload,
+  };
+};
+
+/**
+ * Reconstructs a normalized reportData structure from legacy Report.data
+ * if an older Report document pre-dates the persisted `snapshot` field.
+ */
+const reconstructFromLegacyReport = (persistedReport, assessment) => {
+  const legacyData = persistedReport.data || {};
+  const stats = legacyData.statistics || {};
+  const totalRules = stats.totalRules ?? 0;
+  const passed = stats.passed ?? 0;
+  const needsAttention = stats.needsAttention ?? 0;
+  const manualReview = stats.manualReview ?? 0;
+  const notApplicable = stats.notApplicable ?? 0;
+  const applicable = passed + needsAttention + manualReview;
+  const idStr = assessment._id.toString();
+
+  return {
+    reportMetadata: {
+      reportReference: `LCA-RPT-${idStr.slice(-8).toUpperCase()}`,
+      assessmentId: assessment._id,
+      generatedAt: (persistedReport.generatedAt || new Date()).toISOString(),
+      jurisdiction: "India — Legal Metrology (Packaged Commodities) Rules, 2011",
+      reportType: "FINAL",
+      persistedReportType: persistedReport.reportType,
+      isFinalReport: true,
+      overallStatus: legacyData.overallStatus || "requires_review",
+      complianceRate: applicable > 0 ? Math.round((passed / applicable) * 100) : 0,
+    },
+    assessment: {
+      _id: assessment._id,
+      status: assessment.assessmentStatus,
+      createdAt: assessment.createdAt,
+      updatedAt: assessment.updatedAt,
+      completedAt: assessment.completedAt,
+      notes: assessment.notes,
+      createdBy: assessment.createdBy,
+    },
+    product: {
+      productName: legacyData.productInfo?.productName || "Unspecified Product",
+      brand: legacyData.productInfo?.brand || "—",
+      category: legacyData.productInfo?.category || "other",
+      barcode: legacyData.productInfo?.barcode || "—",
+    },
+    images: [],
+    extraction: {
+      processingStatus: legacyData.extractionSummary?.processingStatus || "completed",
+      modelVersion: legacyData.extractionSummary?.modelVersion || "1.0",
+      extractedAt: legacyData.extractionSummary?.extractedAt || null,
+      reviewedBy: legacyData.extractionSummary?.reviewedBy || null,
+      reviewedAt: legacyData.extractionSummary?.reviewedAt || null,
+      reviewNotes: null,
+      warnings: [],
+      fields: { identification: [], declarations: [], other: [] },
+      totalFields: legacyData.extractionSummary?.totalFields || 0,
+    },
+    compliance: {
+      overallStatus: legacyData.overallStatus || "requires_review",
+      complianceRate: applicable > 0 ? Math.round((passed / applicable) * 100) : 0,
+      checkedAt: persistedReport.generatedAt ? new Date(persistedReport.generatedAt).toISOString() : null,
+      statistics: {
+        total: totalRules,
+        passed,
+        needsAttention,
+        manualReview,
+        notApplicable,
+        skipped: Math.max(0, totalRules - passed - needsAttention - manualReview - notApplicable),
+      },
+      findings: Array.isArray(legacyData.complianceResults) ? legacyData.complianceResults : [],
+    },
+  };
+};
+
+/**
+ * Authoritatively retrieves the persisted Report snapshot for an authorized user.
+ * Never rebuilds or substitutes live mutable assessment/compliance data.
+ * Throws HTTP 404 if no persisted Report exists for the assessment.
+ */
+export const getPersistedReportData = async (assessmentId, user, reportType = null) => {
+  if (!assessmentId || !mongoose.isValidObjectId(assessmentId)) {
+    const error = new Error("Invalid assessment ID.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const assessment = await Assessment.findById(assessmentId)
+    .populate("createdBy", "name email")
+    .lean();
+
+  if (!assessment) {
+    const error = new Error("Assessment not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (
+    user.role !== "admin" &&
+    assessment.createdBy?._id?.toString() !== user._id.toString()
+  ) {
+    const error = new Error("You do not have permission to view this report.");
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const reportQuery = { assessment: assessment._id };
+  if (reportType && typeof reportType === "string" && reportType.trim()) {
+    reportQuery.reportType = reportType.trim();
+  }
+
+  const persistedReport = await Report.findOne(reportQuery)
+    .sort({ generatedAt: -1, updatedAt: -1 })
+    .lean();
+
+  if (!persistedReport) {
+    const error = new Error(
+      "No generated report found for this assessment. Generate an official report first."
+    );
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (persistedReport.snapshot && typeof persistedReport.snapshot === "object") {
+    return persistedReport.snapshot;
+  }
+
+  return reconstructFromLegacyReport(persistedReport, assessment);
+};
+
+/**
+ * Lists authorized assessments along with persisted Report status,
+ * compliance verdict, search/filtering, and pagination.
+ */
+export const listReportsForUser = async (user, query = {}) => {
+  const isAdmin = user.role === "admin";
+  const page = Math.max(1, parseInt(query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(1, parseInt(query.limit, 10) || 10));
+  const search = String(query.search || "").trim().toLowerCase();
+  const complianceStatusFilter = String(query.complianceStatus || "").trim().toLowerCase();
+  const reportStatusFilter = String(query.reportStatus || "").trim().toLowerCase();
+
+  const ownerFilter = isAdmin ? {} : { createdBy: user._id };
+
+  const assessments = await Assessment.find(ownerFilter)
+    .populate("product", "productName brand category barcode")
+    .populate("createdBy", "name email")
+    .sort({ updatedAt: -1, createdAt: -1 })
+    .lean();
+
+  const assessmentIds = assessments.map((a) => a._id);
+
+  let persistedReports = [];
+  let complianceStats = [];
+
+  if (assessmentIds.length > 0) {
+    [persistedReports, complianceStats] = await Promise.all([
+      Report.find({ assessment: { $in: assessmentIds } })
+        .populate("generatedBy", "name email")
+        .sort({ generatedAt: -1 })
+        .lean(),
+      ComplianceResult.aggregate([
+        { $match: { assessment: { $in: assessmentIds } } },
+        {
+          $group: {
+            _id: "$assessment",
+            total: { $sum: 1 },
+            passed: { $sum: { $cond: [{ $eq: ["$status", "passed"] }, 1, 0] } },
+            needsAttention: {
+              $sum: { $cond: [{ $eq: ["$status", "needs_attention"] }, 1, 0] },
+            },
+            manualReview: {
+              $sum: { $cond: [{ $eq: ["$status", "manual_review"] }, 1, 0] },
+            },
+            latestCheckedAt: { $max: "$checkedAt" },
+          },
+        },
+      ]),
+    ]);
+  }
+
+  const latestReportByAssessment = new Map();
+  for (const rpt of persistedReports) {
+    const key = rpt.assessment.toString();
+    if (!latestReportByAssessment.has(key)) {
+      latestReportByAssessment.set(key, rpt);
+    }
+  }
+
+  const complianceMap = new Map(
+    complianceStats.map((item) => [item._id.toString(), item])
+  );
+
+  const enriched = assessments.map((assessment) => {
+    const idStr = assessment._id.toString();
+    const reportReference = `LCA-RPT-${idStr.slice(-8).toUpperCase()}`;
+    const persisted = latestReportByAssessment.get(idStr) || null;
+    const comp = complianceMap.get(idStr) || null;
+
+    let complianceStatus = "pending";
+    let complianceRate = 0;
+
+    if (comp && comp.total > 0) {
+      const applicable = comp.passed + comp.needsAttention + comp.manualReview;
+      complianceRate = applicable > 0 ? Math.round((comp.passed / applicable) * 100) : 0;
+
+      if (comp.needsAttention > 0) {
+        complianceStatus = "non_compliant";
+      } else if (comp.manualReview > 0 || applicable === 0) {
+        complianceStatus = "requires_review";
+      } else {
+        complianceStatus = "compliant";
+      }
+    }
+
+    const isFinalStage = ["validation_completed", "manual_review"].includes(
+      assessment.assessmentStatus
+    );
+    const hasFindings = Boolean(comp && comp.total > 0);
+    const canGenerate = isFinalStage && hasFindings;
+
+    let reportStatus = "preliminary";
+    if (persisted) {
+      reportStatus = "generated";
+    } else if (canGenerate) {
+      reportStatus = "ready";
+    }
+
+    return {
+      assessmentId: assessment._id,
+      reportReference,
+      assessmentStatus: assessment.assessmentStatus,
+      createdAt: assessment.createdAt,
+      updatedAt: assessment.updatedAt,
+      completedAt: assessment.completedAt,
+      imageCount: assessment.images?.length || 0,
+      product: assessment.product || {
+        productName: "Unspecified Product",
+        brand: "—",
+        category: "other",
+        barcode: null,
+      },
+      createdBy: assessment.createdBy || null,
+      complianceStatus,
+      complianceRate,
+      complianceCheckedAt: comp?.latestCheckedAt || null,
+      totalRulesEvaluated: comp?.total || 0,
+      reportStatus,
+      canGenerate,
+      canDownloadPdf: Boolean(persisted),
+      persistedReport: persisted
+        ? {
+            _id: persisted._id,
+            reportType: persisted.reportType,
+            generatedAt: persisted.generatedAt,
+            generatedBy: persisted.generatedBy || null,
+            overallStatus: persisted.data?.overallStatus || complianceStatus,
+          }
+        : null,
+    };
+  });
+
+  const summary = {
+    totalAssessments: enriched.length,
+    generatedReports: enriched.filter((r) => r.reportStatus === "generated").length,
+    readyToGenerate: enriched.filter((r) => r.reportStatus === "ready").length,
+    preliminary: enriched.filter((r) => r.reportStatus === "preliminary").length,
+    compliant: enriched.filter((r) => r.complianceStatus === "compliant").length,
+    nonCompliant: enriched.filter((r) => r.complianceStatus === "non_compliant").length,
+    requiresReview: enriched.filter((r) => r.complianceStatus === "requires_review").length,
+  };
+
+  const filtered = enriched.filter((item) => {
+    if (complianceStatusFilter && item.complianceStatus !== complianceStatusFilter) {
+      return false;
+    }
+    if (reportStatusFilter && item.reportStatus !== reportStatusFilter) {
+      return false;
+    }
+    if (search) {
+      const haystack = [
+        item.reportReference,
+        item.assessmentId.toString(),
+        item.product?.productName,
+        item.product?.brand,
+        item.product?.barcode,
+        item.createdBy?.name,
+        item.createdBy?.email,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(search)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const total = filtered.length;
+  const totalPages = Math.ceil(total / limit) || 1;
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+  const reports = filtered.slice(start, start + limit);
+
+  return {
+    reports,
+    summary,
+    pagination: {
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+    },
+  };
+};
+
 export default {
   buildReportData,
+  getPersistedReportData,
+  buildReportFilename,
+  generatePersistedReport,
+  listReportsForUser,
   generatePdfStream,
   generatePdfBuffer,
 };

@@ -19,7 +19,10 @@ import {
   RotateCw,
   Check,
   Image as ImageIcon,
+  FileText,
+  FileCheck2,
 } from "lucide-react";
+import PdfPreviewModal from "../../components/reports/PdfPreviewModal";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import LoadingSpinner from "../../components/ui/LoadingSpinner";
@@ -65,6 +68,13 @@ export const AssessmentReport = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isPreviewingPdf, setIsPreviewingPdf] = useState(false);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState({
+    isOpen: false,
+    url: null,
+    filename: "",
+  });
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
   const [failedImages, setFailedImages] = useState({});
@@ -100,6 +110,63 @@ export const AssessmentReport = () => {
       active = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreview.url) {
+        window.URL.revokeObjectURL(pdfPreview.url);
+      }
+    };
+  }, [pdfPreview.url]);
+
+  const handleClosePdfPreview = () => {
+    if (pdfPreview.url) {
+      window.URL.revokeObjectURL(pdfPreview.url);
+    }
+    setPdfPreview({ isOpen: false, url: null, filename: "" });
+  };
+
+  const handlePreviewPdf = async () => {
+    if (!reportData || isPreviewingPdf) return;
+    setIsPreviewingPdf(true);
+    try {
+      const { blob, filename } = await reportService.fetchAssessmentPdfBlob(
+        id,
+        "inline"
+      );
+      if (pdfPreview.url) {
+        window.URL.revokeObjectURL(pdfPreview.url);
+      }
+      setPdfPreview({
+        isOpen: true,
+        url: window.URL.createObjectURL(blob),
+        filename,
+      });
+    } catch (err) {
+      toast.error(err.message || "Failed to preview PDF report");
+    } finally {
+      setIsPreviewingPdf(false);
+    }
+  };
+
+  const handleGenerateOfficialReport = async () => {
+    if (isGeneratingReport) return;
+    setIsGeneratingReport(true);
+    try {
+      const res = await reportService.generateReport(id);
+      if (res.success) {
+        if (res.reportData) {
+          setReportData(res.reportData);
+          setError(null);
+        }
+        toast.success(res.message || "Official compliance report saved.");
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to generate official report");
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
 
   const handleDownloadPdf = async () => {
     if (!reportData) return;
@@ -160,7 +227,7 @@ export const AssessmentReport = () => {
         <p className="text-xs text-rose-600">
           {error || "Assessment report could not be assembled."}
         </p>
-        <div className="flex items-center justify-center gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <Button
             variant="outline"
             size="sm"
@@ -171,6 +238,15 @@ export const AssessmentReport = () => {
           </Button>
           <Button
             variant="primary"
+            size="sm"
+            icon={FileCheck2}
+            onClick={handleGenerateOfficialReport}
+            isLoading={isGeneratingReport}
+          >
+            Generate Report
+          </Button>
+          <Button
+            variant="outline"
             size="sm"
             icon={RotateCw}
             onClick={() => {
@@ -237,13 +313,23 @@ export const AssessmentReport = () => {
     <div className="space-y-6 max-w-5xl mx-auto pb-16">
       {/* Top Action Toolbar (Hidden when printing) */}
       <div className="print:hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
-        <Link
-          to={`/assessments/${id}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-teal-700 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Assessment Detail</span>
-        </Link>
+        <div className="flex items-center gap-4 flex-wrap">
+          <Link
+            to={`/assessments/${id}`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-teal-700 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Assessment</span>
+          </Link>
+          <span className="text-slate-300">|</span>
+          <Link
+            to="/reports"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-800 transition-colors"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>All Reports</span>
+          </Link>
+        </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <span
@@ -256,13 +342,26 @@ export const AssessmentReport = () => {
             {reportMetadata.reportType} REPORT
           </span>
 
+          {reportMetadata.isFinalReport && compliance.findings?.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={FileCheck2}
+              onClick={handleGenerateOfficialReport}
+              isLoading={isGeneratingReport}
+              disabled={isDownloading || isPreviewingPdf || isSendingEmail}
+            >
+              Regenerate Snapshot
+            </Button>
+          )}
+
           <Button
             variant="outline"
             size="sm"
             icon={Printer}
             onClick={handlePrint}
           >
-            Print Report
+            Print
           </Button>
 
           <Button
@@ -271,10 +370,21 @@ export const AssessmentReport = () => {
             icon={Mail}
             onClick={handleSendEmail}
             isLoading={isSendingEmail}
-            disabled={isDownloading}
+            disabled={isDownloading || isPreviewingPdf}
             title={`Send PDF report to ${user?.email || "registered email"}`}
           >
-            Send to Email
+            Email PDF
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            icon={FileText}
+            onClick={handlePreviewPdf}
+            isLoading={isPreviewingPdf}
+            disabled={isDownloading || isSendingEmail}
+          >
+            Preview PDF
           </Button>
 
           <Button
@@ -283,7 +393,7 @@ export const AssessmentReport = () => {
             icon={Download}
             onClick={handleDownloadPdf}
             isLoading={isDownloading}
-            disabled={isSendingEmail}
+            disabled={isSendingEmail || isPreviewingPdf}
           >
             Download Official PDF
           </Button>
@@ -1055,6 +1165,14 @@ export const AssessmentReport = () => {
           </div>
         </Modal>
       )}
+      {/* In-Browser Authenticated PDF Preview Modal */}
+      <PdfPreviewModal
+        isOpen={pdfPreview.isOpen}
+        onClose={handleClosePdfPreview}
+        pdfUrl={pdfPreview.url}
+        filename={pdfPreview.filename}
+        title={`${product.productName || "Assessment"} — PDF Report`}
+      />
     </div>
   );
 };
