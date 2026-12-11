@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import LegalRule from "../models/LegalRule.js";
 import ComplianceResult from "../models/ComplianceResult.js";
+import { escapeRegex } from "../utils/regex.js";
 
 /**
  * 1. getAllRules
@@ -44,8 +45,9 @@ export const getAllRules = async (req, res, next) => {
         }
 
         // Text search across ruleCode, title, description, or legalReference
-        if (search && search.trim()) {
-            const searchRegex = new RegExp(search.trim(), "i");
+        const trimmedSearch = search?.trim();
+        if (trimmedSearch) {
+            const searchRegex = new RegExp(escapeRegex(trimmedSearch), "i");
             filter.$or = [
                 { ruleCode: searchRegex },
                 { title: searchRegex },

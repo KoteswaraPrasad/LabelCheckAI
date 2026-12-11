@@ -8,17 +8,57 @@ import PackageImage from "../models/PackageImage.js";
 import ExtractionResult from "../models/ExtractionResult.js";
 import ComplianceResult from "../models/ComplianceResult.js";
 import LegalRule from "../models/LegalRule.js";
+import Notification from "../models/Notification.js";
 import { deleteImageFromCloudinary } from "../services/imageService.js";
+import { createNotification } from "../services/notificationService.js";
+
+export const formatProfileUser = (userDoc) => {
+    const obj = typeof userDoc.toObject === "function" ? userDoc.toObject() : { ...userDoc };
+    const hasPassword = Boolean(obj.password);
+    delete obj.password;
+    return {
+        ...obj,
+        hasPassword
+    };
+};
 
 export const getMyProfile = async (req, res) => {
-    res.status(200).json({
-        success: true,
-        user: req.user
-    });
+    try {
+        const user = await User.findById(req.user._id);
+        if (!user || !user.isActive) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            user: formatProfileUser(user)
+        });
+    } catch {
+        res.status(500).json({
+            success: false,
+            message: "Unable to retrieve profile."
+        });
+    }
 };
 
 export const updateMyProfile = async (req, res) => {
     try {
+        if (
+            req.body.role !== undefined ||
+            req.body.isActive !== undefined ||
+            req.body.authProvider !== undefined ||
+            req.body.googleId !== undefined ||
+            req.body.password !== undefined
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: "Role and account security settings cannot be modified from profile settings."
+            });
+        }
+
         const { name, email } = req.body;
 
         if (name !== undefined && !name.trim()) {
@@ -28,28 +68,36 @@ export const updateMyProfile = async (req, res) => {
             });
         }
 
-        const updates = {};
-
-        if (name !== undefined) updates.name = name.trim();
-        if (email !== undefined) updates.email = email.trim().toLowerCase();
-
-        const user = await User.findByIdAndUpdate(
-            req.user._id,
-            { $set: updates },
-            { new: true, runValidators: true }
-        ).select("-password");
-
-        if (!user) {
+        const existingUser = await User.findById(req.user._id);
+        if (!existingUser) {
             return res.status(404).json({
                 success: false,
                 message: "User not found."
             });
         }
 
+        if (
+            email !== undefined &&
+            existingUser.authProvider === "google" &&
+            email.trim().toLowerCase() !== existingUser.email
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Email address for Google Sign-In accounts cannot be modified here."
+            });
+        }
+
+        if (name !== undefined) existingUser.name = name.trim();
+        if (email !== undefined && existingUser.authProvider !== "google") {
+            existingUser.email = email.trim().toLowerCase();
+        }
+
+        await existingUser.save();
+
         res.status(200).json({
             success: true,
             message: "Profile updated successfully.",
-            user
+            user: formatProfileUser(existingUser)
         });
     } catch (error) {
         if (error.code === 11000) {
@@ -70,10 +118,10 @@ export const changePassword = async (req, res) => {
     try {
         const { currentPassword, newPassword } = req.body;
 
-        if (!newPassword || newPassword.length < 6) {
+        if (!newPassword || newPassword.length < 6 || newPassword.length > 128) {
             return res.status(400).json({
                 success: false,
-                message: "New password must be at least 6 characters."
+                message: "New password must be between 6 and 128 characters."
             });
         }
 
@@ -89,7 +137,7 @@ export const changePassword = async (req, res) => {
             if (!currentPassword) {
                 return res.status(400).json({
                     success: false,
-                    message: "Provide your current password and a new password of at least 6 characters."
+                    message: "Current password is required."
                 });
             }
 
@@ -104,6 +152,13 @@ export const changePassword = async (req, res) => {
                     message: "Current password is incorrect."
                 });
             }
+
+            if (currentPassword === newPassword) {
+                return res.status(400).json({
+                    success: false,
+                    message: "New password must be different from your current password."
+                });
+            }
         }
 
         user.password = await bcrypt.hash(newPassword, 12);
@@ -111,9 +166,10 @@ export const changePassword = async (req, res) => {
 
         res.status(200).json({
             success: true,
-            message: "Password changed successfully."
+            message: "Password updated successfully.",
+            hasPassword: true
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
             message: "Unable to change password."
@@ -121,28 +177,59 @@ export const changePassword = async (req, res) => {
     }
 };
 
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const DISALLOWED_ADMIN_USER_FIELDS = [
+    "_id",
+    "id",
+    "name",
+    "email",
+    "password",
+    "authProvider",
+    "googleId",
+    "avatar",
+];
+
 export const getAllUsers = async (req, res) => {
     try {
-        const page = Math.max(1, Number(req.query.page) || 1);
-        const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
         const search = req.query.search?.trim();
+        const roleFilter = req.query.role?.trim();
+        const isActiveParam = req.query.isActive;
+        const statusParam = req.query.status?.trim()?.toLowerCase();
 
         const filter = {};
 
         if (search) {
+            const safePattern = escapeRegex(search);
             filter.$or = [
-                { name: { $regex: search, $options: "i" } },
-                { email: { $regex: search, $options: "i" } }
+                { name: { $regex: safePattern, $options: "i" } },
+                { email: { $regex: safePattern, $options: "i" } }
             ];
         }
 
-        const [users, total] = await Promise.all([
+        if (roleFilter === "user" || roleFilter === "admin") {
+            filter.role = roleFilter;
+        }
+
+        if (isActiveParam === "true" || isActiveParam === true || statusParam === "active") {
+            filter.isActive = true;
+        } else if (isActiveParam === "false" || isActiveParam === false || statusParam === "inactive") {
+            filter.isActive = false;
+        }
+
+        const [users, total, totalUsers, adminUsers, activeUsers, inactiveUsers] = await Promise.all([
             User.find(filter)
                 .select("-password")
                 .sort({ createdAt: -1 })
                 .skip((page - 1) * limit)
                 .limit(limit),
-            User.countDocuments(filter)
+            User.countDocuments(filter),
+            User.countDocuments({}),
+            User.countDocuments({ role: "admin" }),
+            User.countDocuments({ isActive: true }),
+            User.countDocuments({ isActive: false }),
         ]);
 
         res.status(200).json({
@@ -152,10 +239,16 @@ export const getAllUsers = async (req, res) => {
                 total,
                 page,
                 limit,
-                totalPages: Math.ceil(total / limit)
+                totalPages: Math.max(1, Math.ceil(total / limit))
+            },
+            summary: {
+                totalUsers,
+                adminUsers,
+                activeUsers,
+                inactiveUsers
             }
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
             message: "Unable to retrieve users."
@@ -165,7 +258,16 @@ export const getAllUsers = async (req, res) => {
 
 export const getUserById = async (req, res) => {
     try {
-        const user = await User.findById(req.params.id).select("-password");
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid user ID."
+            });
+        }
+
+        const user = await User.findById(id).select("-password");
 
         if (!user) {
             return res.status(404).json({
@@ -174,20 +276,48 @@ export const getUserById = async (req, res) => {
             });
         }
 
+        const [productsCount, assessmentsCount] = await Promise.all([
+            Product.countDocuments({ createdBy: user._id }),
+            Assessment.countDocuments({ createdBy: user._id }),
+        ]);
+
         res.status(200).json({
             success: true,
-            user
+            user,
+            stats: {
+                productsCount,
+                assessmentsCount,
+            }
         });
-    } catch (error) {
-        res.status(400).json({
+    } catch {
+        res.status(500).json({
             success: false,
-            message: "Invalid user ID."
+            message: "Unable to retrieve user details."
         });
     }
 };
 
 export const updateUserByAdmin = async (req, res) => {
     try {
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid user ID."
+            });
+        }
+
+        const disallowedFields = DISALLOWED_ADMIN_USER_FIELDS.filter(
+            (field) => req.body[field] !== undefined
+        );
+        if (disallowedFields.length > 0) {
+            return res.status(400).json({
+                success: false,
+                message: `Only role and account status can be updated here. Disallowed field(s): ${disallowedFields.join(", ")}.`
+            });
+        }
+
         const { role, isActive } = req.body;
 
         if (role === undefined && isActive === undefined) {
@@ -211,38 +341,96 @@ export const updateUserByAdmin = async (req, res) => {
             });
         }
 
-        if (req.params.id === req.user._id.toString()) {
+        if (id === req.user._id.toString()) {
             return res.status(400).json({
                 success: false,
                 message: "You cannot change your own account role or status."
             });
         }
 
-        const updates = {};
+        const targetUser = await User.findById(id).select("-password");
 
-        if (role !== undefined) updates.role = role;
-        if (isActive !== undefined) updates.isActive = isActive;
-
-        const user = await User.findByIdAndUpdate(
-            req.params.id,
-            { $set: updates },
-            { new: true, runValidators: true }
-        ).select("-password");
-
-        if (!user) {
+        if (!targetUser) {
             return res.status(404).json({
                 success: false,
                 message: "User not found."
             });
         }
 
+        const isDemotingAdmin = role !== undefined && targetUser.role === "admin" && role !== "admin";
+        const isDeactivatingAdmin = targetUser.role === "admin" && isActive === false;
+
+        if (targetUser.isActive && (isDemotingAdmin || isDeactivatingAdmin)) {
+            const otherActiveAdmins = await User.countDocuments({
+                _id: { $ne: targetUser._id },
+                role: "admin",
+                isActive: true
+            });
+
+            if (otherActiveAdmins === 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Cannot demote or deactivate the only active administrator account."
+                });
+            }
+        }
+
+        const changes = {};
+        if (role !== undefined && role !== targetUser.role) {
+            changes.role = { from: targetUser.role, to: role };
+            targetUser.role = role;
+        }
+        if (isActive !== undefined && isActive !== targetUser.isActive) {
+            changes.isActive = { from: targetUser.isActive, to: isActive };
+            targetUser.isActive = isActive;
+        }
+
+        await targetUser.save();
+
+        if (Object.keys(changes).length > 0) {
+            const summaryParts = [];
+            if (changes.role) summaryParts.push(`role updated to ${changes.role.to}`);
+            if (changes.isActive) {
+                summaryParts.push(
+                    changes.isActive.to ? "account activated" : "account deactivated"
+                );
+            }
+
+            await createNotification({
+                recipient: targetUser._id,
+                actor: req.user._id,
+                type: "ACCOUNT_UPDATED",
+                severity: changes.isActive?.to === false ? "warning" : "info",
+                title: "Account Permissions Updated",
+                message: `An administrator updated your account (${summaryParts.join(", ")}).`,
+                resourceType: "User",
+                resourceId: targetUser._id,
+                link: "/profile",
+                dedupeKey: `account_updated:${targetUser._id}:${targetUser.updatedAt?.getTime() || Date.now()}`,
+            });
+        }
+
+        if (changes.role && !changes.isActive) {
+            req.auditAction = "USER_ROLE_UPDATED";
+        } else if (changes.isActive && !changes.role) {
+            req.auditAction = "USER_STATUS_UPDATED";
+        } else {
+            req.auditAction = "USER_UPDATED_BY_ADMIN";
+        }
+        req.auditResourceType = "User";
+        req.auditResourceId = targetUser._id;
+        req.auditDetails = {
+            targetEmail: targetUser.email,
+            changes,
+        };
+
         res.status(200).json({
             success: true,
             message: "User updated successfully.",
-            user
+            user: targetUser
         });
-    } catch (error) {
-        res.status(400).json({
+    } catch {
+        res.status(500).json({
             success: false,
             message: "Unable to update user."
         });
@@ -345,20 +533,34 @@ export const deleteUserByAdmin = async (req, res) => {
                 { "extractedFields.correctedBy": user._id },
                 { $set: { "extractedFields.$[elem].correctedBy": null } },
                 { arrayFilters: [{ "elem.correctedBy": user._id }] }
-            )
+            ),
+            Notification.deleteMany({ $or: [{ recipient: user._id }, { actor: user._id }] })
         ]);
 
+        const deletedSummary = {
+            targetEmail: user.email,
+            targetRole: user.role,
+            deletedProducts: productIds.length,
+            deletedAssessments: assessmentIds.length,
+            deletedImages: imagesToDelete.length,
+        };
+
         await user.deleteOne();
+
+        req.auditAction = "USER_DELETED_BY_ADMIN";
+        req.auditResourceType = "User";
+        req.auditResourceId = user._id;
+        req.auditDetails = deletedSummary;
 
         return res.status(200).json({
             success: true,
             message: `User '${user.email}' deleted successfully.`,
             deletedUserId: user._id
         });
-    } catch (error) {
+    } catch {
         return res.status(500).json({
             success: false,
-            message: error.message || "Unable to delete user."
+            message: "Unable to delete user."
         });
     }
 };

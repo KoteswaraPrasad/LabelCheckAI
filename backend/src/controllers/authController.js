@@ -2,8 +2,15 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { OAuth2Client } from "google-auth-library";
+import { formatProfileUser } from "./userController.js";
 
 const googleClient = new OAuth2Client();
+
+const sendInactiveAccountResponse = (res) =>
+    res.status(403).json({
+        success: false,
+        message: "This account has been deactivated."
+    });
 
 const signToken = (user) =>
     jwt.sign(
@@ -90,7 +97,7 @@ export const login = async (req, res) => {
             email: email.toLowerCase()
         });
 
-        if (!user || !user.isActive) {
+        if (!user) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid credentials"
@@ -98,6 +105,9 @@ export const login = async (req, res) => {
         }
 
         if (!user.password) {
+            if (!user.isActive) {
+                return sendInactiveAccountResponse(res);
+            }
             return res.status(401).json({
                 success: false,
                 message: "This account uses Google Sign-In. Please click 'Continue with Google' to sign in."
@@ -114,6 +124,10 @@ export const login = async (req, res) => {
                 success: false,
                 message: "Invalid credentials"
             });
+        }
+
+        if (!user.isActive) {
+            return sendInactiveAccountResponse(res);
         }
 
         const token = signToken(user);
@@ -183,10 +197,7 @@ export const googleAuth = async (req, res) => {
 
         if (user) {
             if (!user.isActive) {
-                return res.status(403).json({
-                    success: false,
-                    message: "This account has been deactivated."
-                });
+                return sendInactiveAccountResponse(res);
             }
 
             let changed = false;
@@ -233,9 +244,17 @@ export const googleAuth = async (req, res) => {
 
 export const getMe = async (req, res) => {
     try {
+        const user = await User.findById(req.user._id);
+        if (!user || !user.isActive) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+        }
+
         res.status(200).json({
             success: true,
-            user: req.user
+            user: formatProfileUser(user)
         });
     } catch (error) {
         console.error("GetMe error:", error.message);

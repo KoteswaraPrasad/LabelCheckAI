@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import Assessment from "../models/Assessment.js";
+import { escapeRegex } from "../utils/regex.js";
 
 export const createProduct = async (req, res) => {
     try {
@@ -51,9 +52,10 @@ export const getAllProducts = async (req, res) => {
             filter.category = req.query.category;
         }
 
-        if (req.query.search?.trim()) {
+        const searchTerm = req.query.search?.trim();
+        if (searchTerm) {
             filter.productName = {
-                $regex: req.query.search.trim(),
+                $regex: escapeRegex(searchTerm),
                 $options: "i"
             };
         }

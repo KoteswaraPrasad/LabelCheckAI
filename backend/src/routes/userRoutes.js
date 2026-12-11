@@ -13,7 +13,12 @@ import {
 
 import { protect } from "../middlewares/authMiddleware.js";
 import { authorizeRoles } from "../middlewares/roleMiddleware.js";
-import { updateProfileValidator, changePasswordValidator, updateUserByAdminValidator } from "../validators/userValidator.js";
+import {
+    updateProfileValidator,
+    changePasswordValidator,
+    listUsersQueryValidator,
+    updateUserByAdminValidator
+} from "../validators/userValidator.js";
 
 const router = express.Router();
 
@@ -23,7 +28,7 @@ router.get("/profile", getMyProfile);
 router.put("/profile", updateProfileValidator, updateMyProfile);
 router.patch("/change-password", changePasswordValidator, changePassword);
 
-router.get("/", authorizeRoles("admin"), getAllUsers);
+router.get("/", authorizeRoles("admin"), listUsersQueryValidator, getAllUsers);
 router.get("/:id", authorizeRoles("admin"), getUserById);
 router.patch("/:id", authorizeRoles("admin"), updateUserByAdminValidator, updateUserByAdmin);
 router.delete("/:id", authorizeRoles("admin"), deleteUserByAdmin);

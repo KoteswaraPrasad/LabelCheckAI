@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./context/AuthContext";
+import { NotificationProvider } from "./context/NotificationContext";
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import AdminRoute from "./components/common/AdminRoute";
 import AppLayout from "./components/layout/AppLayout";
@@ -14,17 +15,21 @@ import ProductList from "./pages/products/ProductList";
 import ProductDetail from "./pages/products/ProductDetail";
 import AssessmentList from "./pages/assessments/AssessmentList";
 import AssessmentDetail from "./pages/assessments/AssessmentDetail";
+import ReportsList from "./pages/reports/ReportsList";
 import AssessmentReport from "./pages/reports/AssessmentReport";
 import RuleList from "./pages/rules/RuleList";
 import UserList from "./pages/users/UserList";
+import AuditLogList from "./pages/audit/AuditLogList";
 import Profile from "./pages/profile/Profile";
+import Notifications from "./pages/notifications/Notifications";
 import NotFound from "./pages/NotFound";
 
 function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Toaster
+        <NotificationProvider>
+          <Toaster
           position="top-right"
           toastOptions={{
             duration: 4000,
@@ -73,6 +78,7 @@ function App() {
             <Route path="/products/:id" element={<ProductDetail />} />
             <Route path="/assessments" element={<AssessmentList />} />
             <Route path="/assessments/:id" element={<AssessmentDetail />} />
+            <Route path="/reports" element={<ReportsList />} />
             <Route path="/assessments/:id/report" element={<AssessmentReport />} />
             <Route
               path="/rules"
@@ -90,12 +96,22 @@ function App() {
                 </AdminRoute>
               }
             />
+            <Route
+              path="/audit-logs"
+              element={
+                <AdminRoute>
+                  <AuditLogList />
+                </AdminRoute>
+              }
+            />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/notifications" element={<Notifications />} />
           </Route>
 
           {/* 404 Catch-All */}
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </NotificationProvider>
       </AuthProvider>
     </BrowserRouter>
   );
